@@ -1,101 +1,143 @@
 <div align="center">
-  <img src=".github/assets/enquadre-logo.png" width="128" height="128" alt="enquadre logo">
-  <h1>enquadre</h1>
-  <p>a fast, offline screenshot tool for windows, macos and linux that refuses to turn into a bloated suite.</p>
-  <p>
-    <a href="https://github.com/Microck/enquadre/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/release/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="release"></picture></a>
-    <a href="https://github.com/Microck/enquadre/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/downloads/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/downloads/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="total downloads"></picture></a>
-    <a href="https://github.com/Microck/enquadre/actions/workflows/release.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/ci/Microck/enquadre.svg?workflow=release.yml&amp;branch=main&amp;variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/ci/Microck/enquadre.svg?workflow=release.yml&amp;branch=main&amp;variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="ci status"></picture></a>
-    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/license/Microck/enquadre.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="license"></picture></a>
-  </p>
-  <p>
-    <a href="https://enquadre.micr.dev/">website</a> ·
-    <a href="https://enquadre.micr.dev/docs/">docs</a> ·
-    <a href="https://enquadre.micr.dev/benchmarks/">benchmarks</a> ·
-    <a href="https://github.com/Microck/enquadre/releases/latest">releases</a> ·
-    <a href="CHANGELOG.md">changelog</a>
-  </p>
+
+<a href="https://blink.wedevit.in"><img src=".github/assets/blink.svg" width="820" alt="Blink. Two eyes that blink inside a screenshot box. Catch me blinking."></a>
+
+### Screenshots on Windows, in a blink.
+
+<kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> &nbsp;opens Blink instead of the Snipping Tool.
+
+**Free** &nbsp;·&nbsp; **No account** &nbsp;·&nbsp; **2.3 MB** &nbsp;·&nbsp; Windows 10 and 11, 64-bit
+
+<a href="https://blink.wedevit.in/#get"><img src=".github/assets/download.svg" width="300" alt="Download Blink"></a>
+
+[Try it in your browser](https://blink.wedevit.in) · [Every kind of screenshot](#every-kind-of-screenshot) · [Benchmarks](#how-fast) · [Credits](#blink-is-built-on-enquadre)
+
 </div>
 
----
+> [!IMPORTANT]
+> **Blink is a copy of [enquadre](https://github.com/Microck/enquadre) by [Microck](https://github.com/Microck), with our changes on top.** The idea and most of the app code are theirs. If you like Blink, give [their project](https://github.com/Microck/enquadre) a star too.
 
-## how it works
+<br>
 
-1. **freeze the screen** with `Ctrl+PrtSc` (windows), `Cmd+Shift+1` (macos), or `Ctrl+Shift+F9` (linux X11).
-2. **snap or drag** a window, inner pane, or custom region, then nudge by 1 px with arrow keys.
-3. **copy, save, or annotate** with arrows, text, redaction, numbered steps, spotlight, and mesh frames.
-4. **copy text offline** with `Ctrl+Shift+C` using system ocr or optional PaddleOCR.
+<div align="center"><img src=".github/assets/strip.png" width="900" alt="The capture screen: a row of tools along the top, from Area to In 3 seconds"></div>
 
-turn on **quick copy** or **quick save** in settings to finish on mouse release with no floating bar, or try the interactive preview on [enquadre.micr.dev](https://enquadre.micr.dev/).
+## Every kind of screenshot
 
-## benchmarks
+| | |
+|---|---|
+| **Area or window** | Drag a box, or click a window. |
+| **Freehand** | Draw round any shape. |
+| **Full screen** | One screen, or all of them together. |
+| **Same area** | The last box again, in one click. |
+| **Long page** | Blink scrolls down and joins it into one picture. Pages with moving parts may stop early. |
+| **Copy words** | Drag over any text, even in a photo or a video. Paste it as text. |
+| **Several** | Drag as many boxes as you want, press <kbd>Enter</kbd>, paste them all at once. |
+| **In 3 seconds** | Time to open a menu first. |
 
-measured on one setup per platform using the code released in 0.1.17. see [benchmarks](https://enquadre.micr.dev/benchmarks/) for the full tables and tested build details.
+## Let go. It is copied.
 
-| platform | capture | first press | idle ram | download | next fastest / lightest |
-| --- | --- | --- | --- | --- | --- |
-| windows | **47.2 ms** | **52.9 ms** | **1.4 MiB** | **1.96 MB** | snipaste (`60.7 ms`) / lightshot (`3.0 MiB`) |
-| macos | **40.8 ms** | **57.4 ms** | **15.9 MiB** | **2.16 MB** | cleanshot x (`68.6 ms`) / shottr (`62.8 MiB`) |
-| linux | **44.4 ms** | **55.0 ms** | **6.2 MiB** | **3.82 MB** | ksnip (`164.9 ms`) / flameshot (`31.5 MiB`) |
+<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit and Save">
 
-## why it stays light
+A small picture waits in the corner:
 
-- **plain native tray.** runs with no ui framework loaded, so windows idle memory stays at 1.4 MiB.
-- **separate gpui editor.** runs separately from the tray and releases the screenshot on close.
-- **offline by default.** no account, no cloud drive, and no telemetry. direct installs check `enquadre.micr.dev/latest.json` daily and can install verified updates in place (disable in settings; package managers skip it).
-- **finished scope.** updates fix bugs, cut latency or footprint, and add small quality-of-life refinements instead of growing into a 500 MB recorder or cloud suite.
+- **Click it** to paste where you were typing.
+- **Drag it** into a chat, an email or a folder.
+- **Paste path** for a code editor. In a terminal, <kbd>Ctrl</kbd> + <kbd>V</kbd> gives you the file path by itself.
 
-## install
+It never presses Send.
 
-download from [releases](https://github.com/Microck/enquadre/releases/latest) (verified by `SHA256SUMS.txt`, with scoop and homebrew manifests attached).
+<br clear="right">
 
-| platform | packages | default shortcut |
-| --- | --- | --- |
-| windows 10/11 (x64, arm64) | installer (`-Setup.exe`, no admin) or portable `.zip` | `Ctrl+PrtSc` |
-| macos 12+ (arm64, x64) | `.dmg` (signed and notarized) | `Cmd+Shift+1` |
-| linux (amd64, arm64) | AppImage, Flatpak, or `.tar.xz` | `Ctrl+Shift+F9` (X11) |
+## Mark it up
 
-- **macos.** grant screen recording permission in the first-launch welcome window.
-- **linux.** needs a statusnotifieritem tray host. on wayland, bind `Enquadre --capture` in desktop keyboard settings ([linux docs](https://enquadre.micr.dev/docs/linux/)).
+<div align="center"><img src=".github/assets/editor.png" width="820" alt="The editor, with an arrow and a hidden phone number on a picture"></div>
 
-## after capture
+Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Hide phone numbers and names before you share.
 
-run any shell command after a copy or save in **settings...** or `settings.txt`:
+## Find it later
 
-```text
-after curl -s -F file=@{file} https://example.com/upload
-```
+<div align="center"><img src=".github/assets/gallery.png" width="820" alt="The gallery, with a row of screenshots and Copy, Edit, Show in folder and Delete"></div>
 
-`{file}` expands to the quoted image path. if the command prints a url, enquadre copies that link instead of the image.
+Every screenshot is kept in a gallery on your PC. Pick one or many, then copy, edit, find or delete them. Right-click Blink near the clock and press **Gallery**.
 
-## shortcuts and settings
+## How fast
 
-| mode | key | action |
-| --- | --- | --- |
-| capture | `Ctrl+C` / `enter` | copy (`Cmd+C` on macos) / focused action (copy by default) |
-| capture | `arrows` / `Shift+arrows` | move or resize by 1 px (`Ctrl`: 10 px) |
-| capture | `r` / `w` / `m` / `c` | last region, window snap, magnifier, copy pixel hex |
-| editor | `1-9` / `s` / `n` / `i` | switch annotation tools and color picker |
-| editor | `Ctrl+Shift+C` | copy text (ocr) |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/speed-dark.svg">
+  <img src=".github/assets/speed.svg" width="760" alt="Blink 68 milliseconds, Snipping Tool 530 milliseconds">
+</picture>
 
-full shortcut lists live in the [capture](https://enquadre.micr.dev/docs/capture/) and [editor](https://enquadre.micr.dev/docs/editor/) docs. plain-text `settings.txt` lives in `%LOCALAPPDATA%\Enquadre` (windows), `~/Library/Application Support/Enquadre` (macos), or `~/.config/Enquadre` (linux).
+| | Blink | Snipping Tool |
+|---|---:|---:|
+| Average of ten key presses | **68 ms** | 530 ms |
+| Middle try | **62 ms** | 508 ms |
+| Slowest try | **95 ms** | 715 ms |
 
-## reporting bugs
+Every try, how we measured it and how to repeat it: **[BENCHMARKS.md](BENCHMARKS.md)**. While it waits, Blink uses about 4 MB of its own memory.
 
-open a [bug report](https://github.com/Microck/enquadre/issues/new/choose) and fill in the form. the one thing that makes a bug fixable is the debug log: quit enquadre, start it again with `--debug` (`Enquadre --debug --capture` if a Wayland shortcut starts your captures), reproduce the problem, and attach `debug.jsonl` from the settings folder above. it records timings, event names, image sizes and file paths, never screenshots or clipboard content.
+## Your own keys
 
-## build from source
+Right-click Blink near the clock, press **Change keys**, then **Change**, and press the keys you want.
+
+| Keys | What they do |
+|---|---|
+| <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> or <kbd>Print Screen</kbd> | Take a screenshot. You can switch this off. |
+| <kbd>Ctrl</kbd> + <kbd>Print Screen</kbd> | The same. **Change this to any keys you like.** |
+| <kbd>R</kbd> | Same area as last time |
+| <kbd>C</kbd> | Copy the colour under the pointer |
+| <kbd>Arrows</kbd> | Move the box by one pixel. With <kbd>Shift</kbd>, change its size. |
+| <kbd>Esc</kbd> | Close |
+
+## Install
+
+1. [Download Blink](https://blink.wedevit.in/#get) and open **Blink-Setup.exe**.
+2. Windows may say **"Windows protected your PC"**. Blink is new and not signed yet, so Windows does not know it. Press **More info**, then **Run anyway**. Prefer to check first? The code is all here, and [SAFETY.md](SAFETY.md) says what we looked at.
+3. Press **Install**, then **Finish**.
+
+**Want the old one back?** Windows Settings → Apps → Installed apps → Blink → Uninstall. <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.
+
+**Privacy.** Blink sends nothing to us. No account, no tracking, no cloud. Your screenshots stay on your PC.
+
+## Blink is built on enquadre
+
+Most of what you see here comes from **[enquadre](https://github.com/Microck/enquadre)**, a free and open screenshot tool by **Microck**. We started from its version 0.1.21, and its full history is in this repository. For how the app is built inside, read [their documentation](https://enquadre.micr.dev/docs/).
+
+| From enquadre | Added in Blink |
+|---|---|
+| The fast capture screen and window snapping | <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> and <kbd>Print Screen</kbd> |
+| The whole editor | Freehand, long page, copy words, several, same area button |
+| Reading words from a picture | The small picture: click to paste, drag, paste path |
+| Settings, sounds, colour picker | The gallery |
+| Mac and Linux versions, which we do not build or test | The Windows installer and [blink.wedevit.in](https://blink.wedevit.in) |
+
+Please report problems with Blink [here](https://github.com/basithladdu/blink/issues), not to enquadre.
+
+<details>
+<summary><b>Build it yourself</b></summary>
+
+You need [Rust](https://rustup.rs). On Windows, with the Visual Studio C++ tools:
 
 ```bash
-git clone https://github.com/Microck/enquadre.git
-cd enquadre
+git clone https://github.com/basithladdu/blink.git
+cd blink
 cargo build --release --locked
 ```
 
-use `--profile dist` for release sizing. windows needs the msvc toolchain and windows sdk; linux needs gpui system libraries and a one-line `xattr` patch ([build guide](https://enquadre.micr.dev/docs/building/)).
+The installer is made with [NSIS](https://nsis.sourceforge.io) from `packaging/windows/installer.nsi`.
 
-## credits and license
+</details>
 
-editor layout inspired by [edit.here](https://github.com/opencoredev/edit.here) (mit). icons from [hugeicons](https://hugeicons.com) free icons (mit); capture sounds from [cuelume](https://github.com/danielwh2/cuelume) (mit); inter and [ioskeley mono](https://github.com/ahatem/IoskeleyMono/releases/tag/v2.2.0) fonts under the sil open font license.
+## Licence
 
-copyright (c) 2026 Microck. licensed under the [GNU Affero General Public License, version 3 only](LICENSE). third-party components keep their own licenses.
+[GNU AGPL, version 3 only](LICENSE), the same as enquadre. You may use, change and share Blink. If you share a changed version, share its code too.
+
+Copyright © 2026 Microck, for enquadre. Changes © 2026 WEDEVIT. Editor layout inspired by [edit.here](https://github.com/opencoredev/edit.here) (MIT). Icons from [Hugeicons](https://hugeicons.com) (MIT). Sounds from [cuelume](https://github.com/danielwh2/cuelume) (MIT). Fonts: Inter, [Ioskeley Mono](https://github.com/ahatem/IoskeleyMono) and Bricolage Grotesque (OFL). Snipping Tool is made by Microsoft, which has no part in Blink.
+
+<div align="center">
+<br>
+
+Made at [WEDEVIT](https://www.wedevit.in), a startup agency.
+
+<a href="https://buymeacoffee.com/basithladdu"><img src=".github/assets/coffee.svg" width="240" alt="Buy me a coffee"></a>
+
+</div>

@@ -288,7 +288,7 @@ pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
         #[cfg(target_os = "linux")]
         window_decorations: Some(gpui::WindowDecorations::Client),
         titlebar: Some(TitlebarOptions {
-            title: Some("Enquadre".into()),
+            title: Some("Blink".into()),
             appears_transparent: true,
             // Centers macOS's traffic lights in the 52 px header.
             traffic_light_position: Some(point(px(20.), px(19.))),

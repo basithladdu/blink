@@ -2,6 +2,7 @@
 //! them; the tray releases them while one of those is open (`begin_shortcut_edit`).
 
 use super::*;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Ctrl+Print Screen, ShareX's region-capture key. Bare Print Screen is the classic choice
 /// (Greenshot, Lightshot), but since Windows 11 23H2 it opens the Snipping Tool by default and a
@@ -11,6 +12,78 @@ pub(super) const MAIN_HOTKEY: i32 = 1;
 /// Hotkey ids of the quick shortcuts.
 pub(super) const COPY_HOTKEY: i32 = 10;
 pub(super) const SAVE_HOTKEY: i32 = 11;
+
+/// Win+Shift+S and Print Screen belong to Windows, so another app cannot register them. A
+/// low-level keyboard hook catches just those two and presses F24 instead, which the tray has
+/// registered: a real hotkey, so Windows lets the capture screen take the keyboard. Nothing in
+/// Windows is changed. When Blink is off or closed, both keys open the Snipping Tool again.
+const TAKEN_HOTKEYS: [(i32, u32); 2] = [(12, 0), (13, MOD_WIN | MOD_SHIFT)];
+static TAKE_KEYS: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn take_keys(on: bool) {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    TAKE_KEYS.store(on, Ordering::Relaxed);
+    if !on {
+        return;
+    }
+    HOOK.call_once(|| {
+        let tray = APP.with(|app| app.borrow().tray);
+        for (id, mods) in TAKEN_HOTKEYS {
+            unsafe { RegisterHotKey(tray, id, mods | MOD_NOREPEAT, VK_F24 as u32) };
+        }
+        // Its own thread: every key press on the PC waits for this hook, so it must never be
+        // behind a capture that is being drawn.
+        let _ = std::thread::Builder::new().name("keys".into()).spawn(|| unsafe {
+            use windows_sys::Win32::System::Threading::*;
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            if SetWindowsHookExW(WH_KEYBOARD_LL, Some(keys_hook), GetModuleHandleW(null()), 0).is_null() {
+                crate::debug::mark("win.key_hook_failed");
+                return;
+            }
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {}
+        });
+    });
+}
+
+unsafe extern "system" fn keys_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    /// The key whose press was taken, so its repeats and release are taken too.
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    const S: u32 = 0x53;
+    const PRINT: u32 = VK_SNAPSHOT as u32;
+    unsafe {
+        let key = if code == HC_ACTION as i32 { (*(lp as *const KBDLLHOOKSTRUCT)).vkCode } else { 0 };
+        if key == S || key == PRINT {
+            let down = matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            if TAKEN.load(Ordering::Relaxed) == key {
+                if !down {
+                    TAKEN.store(0, Ordering::Relaxed);
+                }
+                return 1;
+            }
+            let held = |key: u16| GetAsyncKeyState(key as i32) < 0;
+            let win = held(VK_LWIN) || held(VK_RWIN);
+            let shift = held(VK_SHIFT);
+            if down
+                && TAKE_KEYS.load(Ordering::Relaxed)
+                && !held(VK_CONTROL)
+                && !held(VK_MENU)
+                && win == (key == S)
+                && shift == (key == S)
+            {
+                TAKEN.store(key, Ordering::Relaxed);
+                let press = |flags| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_F24, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+                };
+                let keys = [press(0), press(KEYEVENTF_KEYUP)];
+                SendInput(2, keys.as_ptr(), size_of::<INPUT>() as i32);
+                return 1;
+            }
+        }
+        CallNextHookEx(null_mut(), code, wp, lp)
+    }
+}
 
 /// The capture a hotkey id starts.
 pub(super) fn trigger_of(id: i32) -> settings::Trigger {
@@ -61,6 +134,7 @@ pub(super) fn begin_shortcut_edit() {
     }) else {
         return;
     };
+    take_keys(false);
     unsafe {
         UnregisterHotKey(tray, MAIN_HOTKEY);
         UnregisterHotKey(tray, COPY_HOTKEY);
@@ -82,7 +156,11 @@ pub(super) fn end_shortcut_edit() {
     if !last {
         return;
     }
-    let key = APP.with(|app| app.borrow().capture_settings.shortcut.unwrap_or(DEFAULT_KEY));
+    let (key, takeover) = APP.with(|app| {
+        let app = app.borrow();
+        (app.capture_settings.shortcut.unwrap_or(DEFAULT_KEY), app.capture_settings.takeover)
+    });
+    take_keys(takeover);
     // `register` also registers the quick shortcuts, which derive from the main one.
     if !register(key) {
         // The default stands in until Settings gets a shortcut that works. Startup opens

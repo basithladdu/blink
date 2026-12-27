@@ -702,7 +702,7 @@ impl PulseApi {
         unsafe {
             let stream = (self.new)(
                 null(),
-                c"Enquadre".as_ptr(),
+                c"Blink".as_ptr(),
                 PA_STREAM_PLAYBACK,
                 null(),
                 c"Capture".as_ptr(),

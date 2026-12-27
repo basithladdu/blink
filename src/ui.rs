@@ -20,7 +20,7 @@ pub(crate) const MUTED: u32 = 0x80808a; // neutral-6: disabled icons only (3.5:1
 pub(crate) const QUIET: u32 = 0x9696a0; // quiet labels: 4.6:1 on the panel
 pub(crate) const SUBTLE: u32 = 0xababb4; // neutral-7: number badges, values
 pub(crate) const TEXT: u32 = 0xfafafa; // neutral-10
-// Burgundy accent (Enquadre's own; edit.here uses lavender). ACCENT is the light wine used
+// Burgundy accent (Blink's own; edit.here uses lavender). ACCENT is the light wine used
 // for lines, rings and slider fills on the dark stage; the Save button uses the deeper
 // BUTTON_* shades with light text. Values are OKLCH hue 4 at L 0.70 / 0.50 / 0.44 / 0.54.
 pub(crate) const ACCENT: u32 = 0xe07a95;
@@ -68,7 +68,7 @@ impl AssetSource for Assets {
 #[test]
 fn bundled_icons_match_source_files() {
     for (name, _) in ICONS {
-        let source = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icons").join(name))
+        let source = std::fs::read(std::path::Path::new("assets/icons").join(name))
             .expect("source icon exists");
         assert_eq!(Assets.load(name).unwrap().unwrap().as_ref(), source, "{name}");
     }
@@ -166,7 +166,7 @@ pub(crate) fn raised<E: Styled>(element: E) -> E {
         .shadow(control_shadow())
 }
 
-/// Enquadre's burgundy primary button fill, hover, and pressed states.
+/// Blink's burgundy primary button fill, hover, and pressed states.
 pub(crate) fn primary_fill<E: Styled + InteractiveElement + gpui::StatefulInteractiveElement>(element: E) -> E {
     element
         .bg(linear_gradient(
@@ -347,7 +347,30 @@ impl Render for CaptureShortcut {
         div()
             .flex()
             .flex_col()
-            .child(div().flex().items_center().justify_between().min_h(px(40.)).child("Capture shortcut").child(caps))
+            .child(div().flex().items_center().justify_between().min_h(px(40.)).child("Your own keys").child(
+                div().flex().items_center().gap(px(8.)).child(caps).when(!waiting, |row| {
+                    row.child(
+                        div()
+                            .id("capture-change")
+                            .flex()
+                            .items_center()
+                            .h(px(30.))
+                            .px(px(8.))
+                            .rounded(px(7.))
+                            .text_size(px(13.))
+                            .text_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgba(HOVER)))
+                            .active(|s| s.bg(rgba(PRESSED)))
+                            .child("Change")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.problem = None;
+                                this.keys.focus(window);
+                                cx.notify();
+                            })),
+                    )
+                }),
+            ))
             .when(self.problem.is_some() || reset.is_some(), |column| {
                 column.child(
                     div()

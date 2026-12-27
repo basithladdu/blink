@@ -196,6 +196,40 @@ impl Selector {
         self.selected = r[2] > r[0] && r[3] > r[1];
     }
 
+    /// Drops the selection so another can be made.
+    #[cfg(windows)]
+    pub fn clear(&mut self) {
+        (self.start, self.end) = (self.cursor, self.cursor);
+        self.selected = false;
+        self.dragging = false;
+        self.pressed = None;
+        (self.hot, self.focus) = (None, None);
+        self.hover = if self.snap { self.target_at(self.cursor) } else { None };
+    }
+
+    /// Takes the pointer away from the picture, while it is over the tool strip.
+    #[cfg(windows)]
+    pub fn leave(&mut self) {
+        self.cursor = (-1000, -1000);
+        self.hover = None;
+    }
+
+    /// R would bring an area back.
+    #[cfg(windows)]
+    pub fn has_last(&self) -> bool {
+        self.last.is_some()
+    }
+
+    /// Selects `r` as if it had been drawn.
+    #[cfg(windows)]
+    pub fn choose(&mut self, r: Rect) -> Response {
+        if self.selected || self.dragging {
+            return Response::Ignored;
+        }
+        self.select(r);
+        self.selected_response()
+    }
+
     fn clamp(&self, (x, y): (i32, i32)) -> (i32, i32) {
         (x.clamp(0, self.size.0), y.clamp(0, self.size.1))
     }
@@ -557,7 +591,7 @@ mod tests {
         s.key(Key::Down, Mods { shift: true, ..Mods::default() });
         assert_eq!(s.rect(), [20, 10, 40, 21]);
         s.key(Key::Tab, Mods { shift: true, ..Mods::default() });
-        assert_eq!(s.key(Key::Space, Mods::default()), Response::Done(Action::Edit));
+        assert_eq!(s.key(Key::Space, Mods::default()), Response::Done(*Action::ALL.last().unwrap()));
     }
 
     #[test]

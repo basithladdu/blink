@@ -33,9 +33,9 @@ pub fn generate(out: &Path) {
     let face = FontRef::try_from_slice(&bytes).unwrap();
     let font = face.as_scaled(14. * face.height_unscaled() / face.units_per_em().unwrap());
     let mut rust = String::new();
-    for (name, label) in [("COPY", "Copy"), ("SAVE", "Save"), ("EDIT", "Edit"), ("ACTIVATE_CAPTURE", "Click or drag to activate")] {
+    let advance = |label: &str| -> f32 {
         let mut previous = None;
-        let width: f32 = label
+        label
             .chars()
             .map(|ch| {
                 let id = font.glyph_id(ch);
@@ -43,9 +43,41 @@ pub fn generate(out: &Path) {
                 previous = Some(id);
                 kern + font.h_advance(id)
             })
-            .sum();
+            .sum()
+    };
+    // Messages Blink shows on the screen itself, since many people switch Windows notifications off.
+    let says = [
+        "Copied. Press Ctrl + V to paste the words.",
+        "No words found there. Try a bigger box.",
+        "Could not copy the words. Try again.",
+        "Could not take the long page.",
+        "Nothing scrolled there. Pick Long page, then click the part that scrolls.",
+        "The page changed while scrolling, so the picture stops there.",
+        "This page is very long, so the picture stops there.",
+        "Could not copy the long page. It is in the gallery.",
+        "That is too small to scroll. Click the page itself.",
+        "Could not copy the path. Try again.",
+        "Could not open the picture.",
+        "Could not open the editor.",
+        "Still writing the picture. Try again in a second.",
+        "Click where it should go, then press Ctrl + V. It is copied.",
+        "Windows has no text recognition for your languages. Add one under Settings > Time & language > Language.",
+    ]
+    .map(|label| {
+        let safe = label.replace('&', "&amp;").replace('>', "&gt;");
+        (label, outline(&safe, "Inter", 14, &fonts), advance(label))
+    });
+    writeln!(rust, "#[cfg(windows)]\nconst SAYS: [(&str, &str, f32); {}] = {says:?};", says.len()).unwrap();
+    for (name, label) in [("COPY", "Copy"), ("SAVE", "Save"), ("EDIT", "Edit"), ("ADD", "Add"), ("SHOTS_HINT", "Drag the next one. Press Enter or click here to copy them all."), ("ACTIVATE_CAPTURE", "Click or drag to activate"),
+        ("SEVERAL_HINT", "Drag a box for each picture. Press Enter when you are done."),
+        ("LONG_HINT", "Click the page, or drag a box over the part that scrolls."),
+        ("LONG_BUSY", "Scrolling and joining. Press Esc to stop."),
+        ("T_AREA", "Area or window"), ("T_FREE", "Freehand"), ("T_SCREEN", "Full screen"), ("T_ALL", "All screens"),
+        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over the words. They are copied as text."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
+        ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere")] {
+        let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
-        if name == "ACTIVATE_CAPTURE" {
+        if !["COPY", "SAVE", "EDIT"].contains(&name) {
             writeln!(rust, "#[cfg(windows)]").unwrap();
         }
         writeln!(rust, "const {name}: (&str, f32) = ({path:?}, {width:?});").unwrap();

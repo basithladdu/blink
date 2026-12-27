@@ -1,0 +1,11 @@
+// blink.wedevit.in: plain static files on Cloudflare. No code runs on a server, no database, no AI, no logs kept.
+{
+  "name": "blink-wedevit",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "blink.wedevit.in", "custom_domain": true }]
+}

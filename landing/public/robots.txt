@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://blink.wedevit.in/sitemap.xml

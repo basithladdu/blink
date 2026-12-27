@@ -1465,7 +1465,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let root = std::env::temp_dir().join(format!("enquadre-savenew-{}-{nonce}", std::process::id()));
-        let folder = root.join("nested").join("Enquadre");
+        let folder = root.join("nested").join("Blink");
         let first = RgbaImage::from_pixel(2, 2, Rgba([10, 20, 30, 255]));
         let second = RgbaImage::from_pixel(2, 2, Rgba([40, 50, 60, 255]));
 

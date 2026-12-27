@@ -1,0 +1,494 @@
+//! After a screenshot: the little picture in the corner (click to paste, drag, edit, save), and
+//! the clipboard helper that gives terminals the file's path, as they cannot take a picture.
+
+use super::*;
+use chrome::ThumbPart;
+use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
+
+const GONE_TIMER: usize = 1;
+const WM_MOUSELEAVE: u32 = 0x02a3;
+/// How long it stays: after the screenshot, and after the pointer leaves it.
+const STAY: u32 = 9000;
+const STAY_AFTER: u32 = 3000;
+
+/// The last screenshot taken, for as long as it is what the clipboard holds.
+#[derive(Default)]
+pub(super) struct Shot {
+    id: u64,
+    /// Where it is kept. Empty until the file is written, a moment after the screenshot.
+    files: Vec<PathBuf>,
+    count: usize,
+    /// The clipboard's change count after our copy: a different one means someone copied since.
+    clipboard: u32,
+    /// The clipboard also holds the path now, for the terminal in front.
+    with_path: bool,
+    watch: isize,
+    hwnd: HWND,
+    small: RgbaImage,
+    scale: f32,
+    at: (i32, i32),
+    hot: Option<ThumbPart>,
+    pressed: Option<(ThumbPart, Point)>,
+    /// The window in front when the screenshot was taken: where a paste goes.
+    target: HWND,
+}
+
+static SAVED: Mutex<Vec<(u64, Result<Vec<PathBuf>, String>)>> = Mutex::new(Vec::new());
+static LAST_ID: AtomicU64 = AtomicU64::new(0);
+
+use windows_sys::core::GUID as Guid;
+const DATA_OBJECT: Guid = Guid::from_u128(0x0000010e_0000_0000_c000_000000000046);
+type Ptr = *mut core::ffi::c_void;
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHParseDisplayName(name: PCWSTR, bind: Ptr, id: *mut Ptr, ask: u32, got: *mut u32) -> i32;
+    fn SHCreateDataObject(folder: Ptr, count: u32, items: *const Ptr, inner: Ptr, kind: *const Guid, out: *mut Ptr) -> i32;
+    fn SHDoDragDrop(hwnd: HWND, data: Ptr, source: Ptr, allowed: u32, done: *mut u32) -> i32;
+    fn ILFindLastID(id: Ptr) -> Ptr;
+    fn ILFree(id: Ptr);
+}
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn OleInitialize(reserved: Ptr) -> i32;
+}
+type WinEvent = unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32);
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetWinEventHook(from: u32, to: u32, module: Ptr, call: WinEvent, process: u32, thread: u32, flags: u32) -> isize;
+    fn UnhookWinEvent(hook: isize) -> i32;
+}
+
+/// A screenshot is on the clipboard and in `images`. Shows it, keeps it and runs what follows.
+/// `saved` holds the files when they are written already; `target` is the window a paste goes to.
+pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bool, target: HWND) {
+    let Some(first) = images.first() else { return };
+    forget();
+    let (show, keep) = APP.with(|app| {
+        let app = app.borrow();
+        (app.capture_settings.thumb, app.capture_settings.keep)
+    });
+    let id = LAST_ID.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut shot = Shot {
+        id,
+        files: saved.clone(),
+        count: images.len(),
+        clipboard: if copied { unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() } } else { 0 },
+        target,
+        ..Default::default()
+    };
+    shot.watch = unsafe {
+        const FOREGROUND: u32 = 3;
+        SetWinEventHook(FOREGROUND, FOREGROUND, null_mut(), front_changed, 0, 0, 0)
+    };
+    if show {
+        open(&mut shot, first);
+    }
+    APP.with(|app| app.borrow_mut().shot = Some(shot));
+    draw();
+    give_path();
+    let tray = APP.with(|app| app.borrow().tray) as usize;
+    let command = crate::after::command().is_some();
+    if saved.is_empty() {
+        // Off this thread, so the paste is ready before the file is.
+        run_worker(move || {
+            let folder = if keep { settings::gallery_folder() } else { spare_folder() };
+            let files: Result<Vec<_>, _> = images.iter().map(|image| write_in(&folder, image, Format::Png)).collect();
+            if let Err(error) = &files {
+                eprintln!("{error}");
+            }
+            let first = files.as_ref().ok().and_then(|files| files.first().cloned());
+            SAVED.lock().unwrap().push((id, files));
+            unsafe { PostMessageW(tray as HWND, SHOT_SAVED, 0, 0) };
+            if command && let Some(image) = images.into_iter().next() {
+                run_after(image, first, tray);
+            }
+        });
+    } else if command && let Some(image) = images.into_iter().next() {
+        let first = saved.into_iter().next();
+        run_worker(move || run_after(image, first, tray));
+    }
+}
+
+/// Where a picture waits when the person has turned the gallery off: only so it can be dragged
+/// or given as a path. The one before is deleted.
+pub(super) fn spare_folder() -> PathBuf {
+    let folder = std::env::temp_dir().join("Blink");
+    clear_spare(&folder);
+    folder
+}
+
+fn clear_spare(folder: &std::path::Path) {
+    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = file.path();
+        if path.extension().is_some_and(|e| e == "png") && file.file_name().to_string_lossy().starts_with("Blink_") {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// The files are written.
+pub(super) fn saved() {
+    let done: Vec<_> = SAVED.lock().unwrap().drain(..).collect();
+    for (id, files) in done {
+        let failed = APP.with(|app| {
+            let mut app = app.borrow_mut();
+            let shot = app.shot.as_mut().filter(|shot| shot.id == id)?;
+            match files {
+                Ok(files) => {
+                    shot.files = files;
+                    None
+                }
+                Err(error) => Some(error),
+            }
+        });
+        if let Some(error) = failed {
+            notify_error(&error);
+        }
+    }
+    give_path();
+}
+
+fn open(shot: &mut Shot, picture: &RgbaImage) {
+    let mut pointer = POINT::default();
+    unsafe { GetCursorPos(&mut pointer) };
+    let Some(work) = monitor_work_area(pointer) else { return };
+    shot.scale = dip_at(pointer, 1000) as f32 / 1000.;
+    shot.small = chrome::thumb_picture(shot.scale, picture);
+    let (w, h) = chrome::thumb_size();
+    let edge = 16.;
+    shot.at = (
+        work.right - ((w + edge) * shot.scale).round() as i32,
+        work.bottom - ((h + edge) * shot.scale).round() as i32,
+    );
+    // It never takes the keyboard, so the box being typed in stays ready for the paste.
+    shot.hwnd = unsafe {
+        window(
+            THUMB,
+            w!("Blink picture"),
+            WS_POPUP,
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            rect(0, 0, 1, 1),
+        )
+    };
+}
+
+fn draw() {
+    let shown = APP.with(|app| {
+        let app = app.borrow();
+        let shot = app.shot.as_ref().filter(|shot| !shot.hwnd.is_null())?;
+        Some((shot.hwnd, shot.at, chrome::thumb(shot.scale, &shot.small, shot.count, shot.hot)))
+    });
+    if let Some((hwnd, at, art)) = shown {
+        pixels::show_layered(hwnd, at.0, at.1, &art);
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                SetTimer(hwnd, GONE_TIMER, STAY, None);
+            }
+        }
+    }
+}
+
+/// Takes the little picture off the screen; the screenshot stays on the clipboard.
+pub(super) fn hide() -> bool {
+    let hwnd = APP.with(|app| {
+        app.borrow_mut().shot.as_mut().map_or(null_mut(), |shot| std::mem::replace(&mut shot.hwnd, null_mut()))
+    });
+    !hwnd.is_null() && unsafe { DestroyWindow(hwnd) } != 0
+}
+
+/// Lets go of the last screenshot altogether.
+pub(super) fn forget() {
+    hide();
+    if let Some(shot) = APP.with(|app| app.borrow_mut().shot.take()) {
+        unsafe { UnhookWinEvent(shot.watch) };
+    }
+}
+
+/// Everything the little picture's window is told.
+pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let part = || {
+        let Point(x, y) = mouse(lp);
+        APP.with(|app| {
+            let app = app.borrow();
+            let shot = app.shot.as_ref()?;
+            let inset = chrome_inset(shot.scale);
+            chrome::thumb_part(shot.scale, (x - inset, y - inset))
+        })
+    };
+    match msg {
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        WM_SETCURSOR => unsafe {
+            SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+            return 1;
+        },
+        WM_LBUTTONDOWN => {
+            let pressed = part().map(|part| (part, mouse(lp)));
+            APP.with(|app| {
+                if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                    shot.pressed = pressed;
+                }
+            });
+            unsafe { SetCapture(hwnd) };
+        }
+        WM_MOUSEMOVE => {
+            let now = part();
+            let at = mouse(lp);
+            let (changed, drag) = APP.with(|app| {
+                let mut app = app.borrow_mut();
+                let Some(shot) = app.shot.as_mut() else { return (false, false) };
+                let changed = std::mem::replace(&mut shot.hot, now) != now;
+                let far = shot.pressed.is_some_and(|(part, from)| {
+                    part == ThumbPart::Paste && (from.0 - at.0).abs().max((from.1 - at.1).abs()) > 5
+                });
+                if far {
+                    shot.pressed = None;
+                }
+                (changed, far && !shot.files.is_empty())
+            });
+            unsafe {
+                KillTimer(hwnd, GONE_TIMER);
+                let mut leave = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                TrackMouseEvent(&mut leave);
+            }
+            if changed {
+                draw();
+            }
+            if drag {
+                unsafe { ReleaseCapture() };
+                drag_out(hwnd);
+            }
+        }
+        WM_MOUSELEAVE => {
+            APP.with(|app| {
+                if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                    shot.hot = None;
+                }
+            });
+            unsafe { SetTimer(hwnd, GONE_TIMER, STAY_AFTER, None) };
+            draw();
+        }
+        WM_LBUTTONUP => {
+            unsafe { ReleaseCapture() };
+            let on = part();
+            let pressed = APP.with(|app| app.borrow_mut().shot.as_mut().and_then(|shot| shot.pressed.take()));
+            if let Some((pressed, _)) = pressed
+                && on == Some(pressed)
+            {
+                act(pressed);
+            }
+        }
+        WM_TIMER if wp == GONE_TIMER => {
+            hide();
+        }
+        WM_ERASEBKGND => return 1,
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+    0
+}
+
+/// The shadow's margin around the drawing, in physical pixels (as `chrome::sprite` rounds it).
+fn chrome_inset(scale: f32) -> i32 {
+    (12. * scale).ceil() as i32
+}
+
+fn act(part: ThumbPart) {
+    let Some((files, target)) = APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.files.clone(), shot.target))) else { return };
+    match part {
+        ThumbPart::Close => {
+            hide();
+        }
+        ThumbPart::Paste => {
+            if !still_ours() && !files.is_empty() {
+                let tray = APP.with(|app| app.borrow().tray);
+                if copy_pictures(tray, &files) {
+                    own_clipboard(false);
+                }
+            }
+            paste_into(target);
+        }
+        ThumbPart::PastePath if !files.is_empty() => {
+            let tray = APP.with(|app| app.borrow().tray);
+            if pixels::copy_text(tray, &quoted(&files)) {
+                paste_into(target);
+            } else {
+                notify_error("Could not copy the path. Try again.");
+            }
+        }
+        ThumbPart::Edit if !files.is_empty() => {
+            hide();
+            let images: Vec<_> = files.iter().filter_map(|file| image::open(file).ok()).map(|image| image.into_rgba8()).collect();
+            let image = match images.len() {
+                0 => return notify_error("Could not open the picture."),
+                1 => images.into_iter().next().unwrap(),
+                _ => stack(&images),
+            };
+            let mut anchor = POINT::default();
+            unsafe { GetCursorPos(&mut anchor) };
+            if !send_to_editor(image, crate::protocol::CAPTURE, anchor, target) {
+                notify_error("Could not open the editor.");
+            }
+        }
+        ThumbPart::Save if !files.is_empty() => {
+            hide();
+            let tray = APP.with(|app| app.borrow().tray);
+            for file in &files {
+                let Ok(image) = image::open(file) else { return notify_error("Could not open the picture.") };
+                if save(tray, &image.into_rgba8(), Format::Png).is_none() {
+                    return;
+                }
+            }
+        }
+        _ => notify_error("Still writing the picture. Try again in a second."),
+    }
+}
+
+/// The paths as one piece of text, quoted when a terminal would otherwise split them.
+fn quoted(files: &[PathBuf]) -> String {
+    let one = |file: &PathBuf| {
+        let path = file.display().to_string();
+        if path.contains([' ', '(', ')', '&', '\'']) { format!("\"{path}\"") } else { path }
+    };
+    files.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+fn class_of(hwnd: HWND) -> String {
+    let mut class = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..length.max(0) as usize])
+}
+
+/// Terminals that only take text.
+fn is_terminal(class: &str) -> bool {
+    matches!(
+        class,
+        "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "mintty" | "PuTTY" | "KiTTY"
+            | "Window Class" // Alacritty
+            | "org.wezfurlong.wezterm" | "VirtualConsoleClass"
+    )
+}
+
+/// Presses paste in the window in front, or in `target` when only the desktop is in front. It
+/// never presses Enter, so nothing is sent.
+fn paste_into(target: HWND) {
+    hide();
+    unsafe {
+        let front = GetForegroundWindow();
+        let nowhere = |hwnd: HWND| {
+            hwnd.is_null() || matches!(&*class_of(hwnd), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Blink.Window")
+        };
+        let mut into = front;
+        if nowhere(front) {
+            if IsWindow(target) == 0 || nowhere(target) {
+                return notify_error("Click where it should go, then press Ctrl + V. It is copied.");
+            }
+            SetForegroundWindow(target);
+            into = target;
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        let class = class_of(into);
+        if is_terminal(&class) {
+            give_path();
+        }
+        let press = |key: u16, flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        };
+        // These two keep Ctrl+V for something else.
+        let (hold, key, extended) = if matches!(&*class, "mintty" | "PuTTY" | "KiTTY") {
+            (VK_SHIFT, VK_INSERT, KEYEVENTF_EXTENDEDKEY)
+        } else {
+            (VK_CONTROL, VK_V, 0)
+        };
+        let keys = [press(hold, 0), press(key, extended), press(key, extended | KEYEVENTF_KEYUP), press(hold, KEYEVENTF_KEYUP)];
+        SendInput(4, keys.as_ptr(), size_of::<INPUT>() as i32);
+    }
+}
+
+fn drag_out(hwnd: HWND) {
+    use std::os::windows::ffi::OsStrExt;
+    let files = APP.with(|app| app.borrow().shot.as_ref().map(|shot| shot.files.clone()).unwrap_or_default());
+    let Some(folder) = files.first().and_then(|file| file.parent()) else { return };
+    let mut dropped = 0u32;
+    unsafe {
+        static OLE: std::sync::Once = std::sync::Once::new();
+        OLE.call_once(|| {
+            OleInitialize(null_mut());
+        });
+        let id = |path: &std::path::Path| {
+            let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            let mut id = null_mut();
+            (SHParseDisplayName(name.as_ptr(), null_mut(), &mut id, 0, null_mut()) == 0).then_some(id)
+        };
+        let Some(folder) = id(folder) else { return };
+        let ids: Vec<Ptr> = files.iter().filter_map(|file| id(file)).collect();
+        let names: Vec<Ptr> = ids.iter().map(|&id| ILFindLastID(id)).collect();
+        let mut data = null_mut();
+        if SHCreateDataObject(folder, names.len() as u32, names.as_ptr(), null_mut(), &DATA_OBJECT, &mut data) == 0 && !data.is_null() {
+            const COPY: u32 = 1;
+            SHDoDragDrop(hwnd, data, null_mut(), COPY, &mut dropped);
+            // IUnknown::Release is the third entry of every COM object's table.
+            let table = *data.cast::<*const unsafe extern "system" fn(Ptr) -> u32>();
+            (*table.add(2))(data);
+        }
+        ids.into_iter().for_each(|id| ILFree(id));
+        ILFree(folder);
+    }
+    if dropped != 0 {
+        hide();
+    } else {
+        unsafe { SetTimer(hwnd, GONE_TIMER, STAY_AFTER, None) };
+    }
+}
+
+/// True while the clipboard still holds the last screenshot.
+fn still_ours() -> bool {
+    let now = unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+    APP.with(|app| app.borrow().shot.as_ref().is_some_and(|shot| shot.clipboard == now))
+}
+
+fn own_clipboard(with_path: bool) {
+    let now = unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+    APP.with(|app| {
+        if let Some(shot) = app.borrow_mut().shot.as_mut() {
+            (shot.clipboard, shot.with_path) = (now, with_path);
+        }
+    });
+}
+
+/// While a terminal is in front the clipboard also holds the path, so Ctrl+V gives something
+/// there; everywhere else it holds the picture alone, so no chat gets a path by surprise.
+fn give_path() {
+    let Some((files, with_path)) =
+        APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.files.clone(), shot.with_path)))
+    else {
+        return;
+    };
+    let terminal = is_terminal(&class_of(unsafe { GetForegroundWindow() }));
+    if files.is_empty() || terminal == with_path || !still_ours() {
+        return;
+    }
+    let tray = APP.with(|app| app.borrow().tray);
+    if pixels::set_text_beside(tray, terminal.then(|| quoted(&files)).as_deref()) {
+        own_clipboard(terminal);
+    }
+}
+
+unsafe extern "system" fn front_changed(_: isize, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if still_ours() {
+        give_path();
+    } else {
+        // Something else was copied: stop watching.
+        let watch = APP.with(|app| app.borrow_mut().shot.as_mut().map_or(0, |shot| std::mem::take(&mut shot.watch)));
+        if watch != 0 {
+            unsafe { UnhookWinEvent(watch) };
+        }
+    }
+}
+
+#[test]
+fn paths_are_quoted_only_when_they_need_it() {
+    let files = [PathBuf::from("C:\\a\\Blink_1.png"), PathBuf::from("C:\\my pictures\\b.png")];
+    assert_eq!(quoted(&files), "C:\\a\\Blink_1.png \"C:\\my pictures\\b.png\"");
+    assert!(is_terminal("CASCADIA_HOSTING_WINDOW_CLASS") && !is_terminal("Chrome_WidgetWin_1"));
+}

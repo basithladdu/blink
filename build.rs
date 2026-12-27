@@ -1,7 +1,7 @@
 #[path = "build/outline.rs"]
 mod outline;
-// Embeds the app icon (assets/logo/enquadre.ico) in Enquadre.exe on Windows hosts, so Explorer,
-// the taskbar and Alt+Tab show the Crop mark. Linux preview builds skip it.
+// Embeds the app icon (assets/logo/blink.ico) in Enquadre.exe so Explorer,
+// the taskbar and Alt+Tab show the Crop mark.
 fn main() {
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     outline::generate(&output);
@@ -75,20 +75,22 @@ fn main() {
     std::fs::write(output.join("icons.rs"), index).expect("write icon index");
     write_asset("icons.deflate".into(), &icons);
 
-    println!("cargo:rerun-if-changed=assets/logo/enquadre.ico");
+    println!("cargo:rerun-if-changed=assets/logo/blink.ico");
     println!("cargo:rerun-if-changed=assets/logo/tray.ico");
     println!("cargo:rerun-if-changed=assets/enquadre.manifest");
-    #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();
         resource.set_manifest_file("assets/enquadre.manifest");
-        resource.set_icon("assets/logo/enquadre.ico");
+        resource.set_icon("assets/logo/blink.ico");
         resource.set_icon_with_id("assets/logo/tray.ico", "2");
         // File properties: the version comes from Cargo.toml; these name it as the app.
-        resource.set("ProductName", "Enquadre");
-        resource.set("FileDescription", "Enquadre");
-        resource.set("LegalCopyright", "Copyright (c) 2026 Microck");
+        resource.set("ProductName", "Blink");
+        resource.set("FileDescription", "Blink screenshot tool");
+        resource.set("LegalCopyright", "Copyright (c) 2026 Microck. Changes (c) 2026 WEDEVIT PRIVATE LIMITED. AGPL-3.0");
         resource.compile().expect("compile Windows resources");
+        // GNU ld adds a load-time fix-up to thread-local offsets, which crashes the app at start.
+        #[cfg(not(windows))]
+        println!("cargo:rustc-link-arg=-fuse-ld=lld");
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
             // Windows 10 and later provide the UCRT. The compiler runtime stays statically linked.
             println!("cargo:rustc-link-arg=/NODEFAULTLIB:libucrt.lib");

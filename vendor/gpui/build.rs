@@ -22,6 +22,14 @@ fn main() {
             macos::build();
         }
         Ok("windows") => {
+            // Cross-build from Linux: fxc.exe is Windows only, so use the bytes tools/shaders.c made.
+            #[cfg(not(target_os = "windows"))]
+            {
+                let from = "src/platform/windows/shaders_prebuilt.rs";
+                println!("cargo:rerun-if-changed={from}");
+                let to = format!("{}/shaders_bytes.rs", std::env::var("OUT_DIR").unwrap());
+                std::fs::copy(from, to).expect("copy prebuilt shaders");
+            }
             #[cfg(target_os = "windows")]
             windows::build();
         }

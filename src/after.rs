@@ -49,14 +49,14 @@ pub fn run_on_image(command: &str, image: &RgbaImage) -> Result<Option<String>, 
     // Reserve a directory atomically: a stale one may survive an earlier process with this PID.
     let dir = loop {
         let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
-        let dir = root.join(format!("Enquadre-{pid}-{id}"));
+        let dir = root.join(format!("Blink-{pid}-{id}"));
         match builder.create(&dir) {
             Ok(()) => break dir,
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.to_string()),
         }
     };
-    let path = dir.join("Enquadre capture.png");
+    let path = dir.join("Blink capture.png");
     let outcome = crate::render::save_png(image, &path)
         .map_err(|e| e.to_string())
         .and_then(|()| run(command, &path));

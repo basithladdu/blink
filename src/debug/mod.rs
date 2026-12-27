@@ -25,10 +25,10 @@ use std::{
 use writer::Logger;
 
 /// Environment variable that enables opt-in debug JSONL tracing when set to a non-empty path
-/// (or `"1"` / `"true"` for the default path under the Enquadre config directory).
+/// (or `"1"` / `"true"` for the default path under the Blink config directory).
 pub const ENV_LOG: &str = "ENQUADRE_DEBUG_LOG";
 
-/// Default log filename inside the Enquadre config directory.
+/// Default log filename inside the Blink config directory.
 pub const DEFAULT_FILE_NAME: &str = "debug.jsonl";
 
 /// Lock file next to `debug.jsonl` used to coordinate log rotation across concurrent processes.
@@ -52,7 +52,7 @@ pub(super) const CHANNEL_CAP: usize = 2048;
 pub(super) const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Target upper bound per `write_all` syscall. Keeping multi-line batches within one 4 KiB page
-/// avoids torn lines when multiple Enquadre processes append concurrently (`O_APPEND` /
+/// avoids torn lines when multiple Blink processes append concurrently (`O_APPEND` /
 /// `FILE_APPEND_DATA`).
 pub(super) const FLUSH_CHUNK_BYTES: usize = 4096;
 
@@ -73,7 +73,7 @@ pub enum CliDebug {
 /// arguments. Stops scanning after `--` so filenames starting with `--` remain intact.
 ///
 /// `--debug` intentionally never consumes a space-separated following argument, so
-/// `Enquadre --debug shot.png` opens `shot.png` instead of writing logs over the image.
+/// `Blink --debug shot.png` opens `shot.png` instead of writing logs over the image.
 pub fn extract_flag(args: impl IntoIterator<Item = OsString>) -> (Option<CliDebug>, Vec<OsString>) {
     let mut flag = None;
     let mut rest = Vec::new();
@@ -133,7 +133,7 @@ impl Drop for Guard {
 /// Activates debug logging when `cli` was passed or `ENQUADRE_DEBUG_LOG` is set.
 ///
 /// Call once on the main thread before spawning worker threads: when activated by a CLI flag,
-/// this exports `ENQUADRE_DEBUG_LOG` so spawned Enquadre child processes append to the same file.
+/// this exports `ENQUADRE_DEBUG_LOG` so spawned Blink child processes append to the same file.
 pub fn init(cli: Option<CliDebug>, role: &'static str) -> Guard {
     let (path, from_cli, is_default) = match cli {
         Some(CliDebug::Default) => (crate::settings::dir().join(DEFAULT_FILE_NAME), true, true),
@@ -149,7 +149,7 @@ pub fn init(cli: Option<CliDebug>, role: &'static str) -> Guard {
     let logger = match Logger::open_managed(&path, role, lock_path.as_deref(), is_default) {
         Ok(logger) => logger,
         Err(error) => {
-            eprintln!("Enquadre debug: could not open {}: {error}", path.display());
+            eprintln!("Blink debug: could not open {}: {error}", path.display());
             return Guard { active: false };
         }
     };
@@ -157,7 +157,7 @@ pub fn init(cli: Option<CliDebug>, role: &'static str) -> Guard {
     if from_cli {
         // Called once at single-threaded process entry before worker threads start.
         unsafe { std::env::set_var(ENV_LOG, &path) };
-        eprintln!("Enquadre debug log: {}", path.display());
+        eprintln!("Blink debug log: {}", path.display());
     }
 
     let previous = RUNTIME.lock().ok().and_then(|mut slot| slot.replace(logger));

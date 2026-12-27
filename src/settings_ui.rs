@@ -1,4 +1,4 @@
-//! The settings window (`Enquadre --settings`), a small GPUI process the tray starts, like the
+//! The settings window (`Blink --settings`), a small GPUI process the tray starts, like the
 //! editor. Every change is written to the settings file at once, so there is no Save button and
 //! nothing to lose; the tray and the next capture read the file when they need a value.
 //!
@@ -921,7 +921,12 @@ impl Render for SettingsView {
                 }
                 view.child(ocr)
             })
-            .child(updates);
+            .when(cfg!(windows), |view| {
+                view.child(self.toggle("takeover", "Use Win + Shift + S and Print Screen", s.takeover, |s| s.takeover = !s.takeover, cx))
+                    .child(self.toggle("keep", "Keep copied screenshots in the gallery", s.keep, |s| s.keep = !s.keep, cx))
+                    .child(self.toggle("thumb", "Show a small picture after each screenshot", s.thumb, |s| s.thumb = !s.thumb, cx))
+            })
+            .when(crate::update::ENABLED, |view| view.child(updates));
 
         div()
             .size_full()
@@ -939,7 +944,7 @@ impl Render for SettingsView {
             .child(
                 // The version, so bug reports can say which build they came from.
                 div().flex().items_center().justify_between().child(
-                    div().text_size(px(12.)).text_color(rgb(SUBTLE)).child(concat!("Enquadre ", env!("CARGO_PKG_VERSION"))),
+                    div().text_size(px(12.)).text_color(rgb(SUBTLE)).child(concat!("Blink ", env!("CARGO_PKG_VERSION"))),
                 ).child(
                     Self::small_button("file")
                         .text_size(px(12.))
@@ -1003,7 +1008,7 @@ pub fn run() {
         let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
-            titlebar: Some(gpui::TitlebarOptions { title: Some("Enquadre settings".into()), ..Default::default() }),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("Blink settings".into()), ..Default::default() }),
             is_resizable: false,
             is_minimizable: !cfg!(target_os = "macos") || settings::load().dock_icon,
             ..Default::default()

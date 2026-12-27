@@ -1,0 +1,46 @@
+# Installs, uses and removes Blink the way a first-time person would, and fails if anything is
+# left behind. For a throwaway Windows machine only: it presses real keys.
+param([string]$Setup, [string]$Shots)
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'Run this on a throwaway machine, not on a PC someone uses.' }
+$Setup = (Resolve-Path $Setup).Path
+$Shots = (New-Item -ItemType Directory -Force $Shots).FullName
+$try = Join-Path $Shots 'try.exe'
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo "-out:$try" "$PSScriptRoot\try.cs"
+$script:bad = 0
+function Check($what, $ok) { if ($ok) { "ok    $what" } else { "WRONG $what"; $script:bad++ } }
+function Shot($name) { & $try do "shot:$Shots\$name.png" }
+$app = "$env:LOCALAPPDATA\Programs\Blink"
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blink'
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$pictures = "$env:USERPROFILE\Pictures\Blink"
+
+Start-Process $Setup; Start-Sleep 4; Shot '1-install'
+& $try do key:13 wait:5000; Shot '2-ready'
+& $try do key:13 wait:5000; Shot '3-welcome'
+Check 'app is installed' (Test-Path "$app\Blink.exe")
+Check 'listed in Windows apps' (Test-Path $key)
+Check 'start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Blink.lnk")
+Check 'app is running' ([bool](Get-Process Blink -EA 0))
+& $try do key:13 wait:2500; Shot '4-after-welcome'
+Get-ChildItem "$env:LOCALAPPDATA\Blink" -EA 0 | ForEach-Object { $_.Name; Get-Content $_.FullName }
+
+& $try do key:91+16+83 need:Blink wait:400 drag:200,200,500,380 wait:300 key:65 wait:200 drag:560,200,800,420 wait:300 "shot:$Shots\5-two-boxes.png" key:13 wait:1200
+Check 'Win+Shift+S opened Blink, two pictures kept' (@(Get-ChildItem $pictures -EA 0).Count -eq 2)
+& $try do key:44 need:Blink wait:300 key:27 wait:500
+Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
+
+Start-Process "$app\Uninstall.exe"; Start-Sleep 4; Shot '6-remove'
+& $try do key:13 wait:5000; Shot '7-removed'
+& $try do key:13 wait:2000
+Check 'app is stopped' (-not (Get-Process Blink -EA 0))
+Check 'app folder is gone' (-not (Test-Path $app))
+Check 'settings are gone' (-not (Test-Path "$env:LOCALAPPDATA\Blink"))
+Check 'not listed in Windows apps' (-not (Test-Path $key))
+Check 'does not start with Windows' (-not (Get-ItemProperty $run -EA 0).Blink)
+Check 'screenshots are kept' (@(Get-ChildItem $pictures -EA 0).Count -eq 2)
+& $try do key:91+16+83 need:Blink 
+Check 'Win+Shift+S no longer opens Blink' ($LASTEXITCODE -ne 0)
+Remove-Item $try
+if ($script:bad) { throw "$script:bad checks failed" }
+exit 0

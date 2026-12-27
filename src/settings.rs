@@ -52,7 +52,7 @@ pub struct Settings {
     pub sound: bool,
     /// Confirm copies and saves with a notification (Windows tray, Linux desktop). Errors always show.
     pub notifications: bool,
-    /// macOS: show Enquadre in the Dock in addition to the menu bar.
+    /// macOS: show Blink in the Dock in addition to the menu bar.
     pub dock_icon: bool,
     /// Wayland: the last region used and its output's name, for R (each capture there is a
     /// fresh process, so it can't stay in memory).
@@ -66,6 +66,12 @@ pub struct Settings {
     /// Check GitHub Releases once a day for newer versions (direct installs only).
     pub check_updates: bool,
     pub ocr_engine: Option<OcrEngine>,
+    /// Windows: Win+Shift+S and Print Screen open Blink instead of the Snipping Tool.
+    pub takeover: bool,
+    /// Keep a copy of every copied screenshot in the gallery folder.
+    pub keep: bool,
+    /// Windows: a small picture after each screenshot, to click, drag or edit.
+    pub thumb: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,8 +129,13 @@ impl Settings {
 
     /// Where saves without a dialog go: the configured folder (with `~` expanded), else Pictures.
     pub fn save_folder(&self) -> PathBuf {
-        self.configured_folder().unwrap_or_else(|| home_dir().join("Pictures"))
+        self.configured_folder().unwrap_or_else(|| gallery_folder())
     }
+}
+
+/// Where screenshots are kept: the gallery shows this folder.
+pub fn gallery_folder() -> PathBuf {
+    home_dir().join("Pictures").join("Blink")
 }
 
 fn home_dir() -> PathBuf {
@@ -192,7 +203,8 @@ impl Default for Settings {
             sound: false,
             notifications: false,
             dock_icon: false,
-            quick_copy: Quick::Off,
+            // Windows: a screenshot is on the clipboard the moment it is taken.
+            quick_copy: if cfg!(windows) { Quick::Main } else { Quick::Off },
             copy_shortcut: None,
             quick_save: Quick::Off,
             save_shortcut: None,
@@ -200,9 +212,12 @@ impl Default for Settings {
             onboarded: false,
             delay: 0,
             exports: 0,
-            star_answered: false,
-            check_updates: true,
+            star_answered: true,
+            check_updates: false,
             ocr_engine: None,
+            takeover: true,
+            keep: true,
+            thumb: true,
         }
     }
 }
@@ -222,7 +237,7 @@ pub fn dir() -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
     };
-    base.unwrap_or_else(std::env::temp_dir).join("Enquadre")
+    base.unwrap_or_else(std::env::temp_dir).join("Blink")
 }
 
 /// `ENQUADRE_SETTINGS_DIR` overrides the folder, for tests.
@@ -325,6 +340,9 @@ fn parse(text: &str) -> Settings {
                 "paddle" => Some(OcrEngine::Paddle),
                 _ => None,
             },
+            "takeover" => settings.takeover = value == "on",
+            "keep" => settings.keep = value == "on",
+            "thumb" => settings.thumb = value == "on",
             "check-updates" => settings.check_updates = value == "on",
             "region" => {
                 let parts: Vec<&str> = value.split(' ').collect();
@@ -404,12 +422,13 @@ fn format(settings: &Settings) -> String {
     if settings.exports > 0 {
         text += &format!("exports {}\n", settings.exports);
     }
-    if settings.star_answered {
-        text += "star-answered on\n";
-    }
+    text += &format!("star-answered {}\n", if settings.star_answered { "on" } else { "off" });
     if let Some(engine) = settings.ocr_engine {
         text += match engine { OcrEngine::System => "ocr-engine system\n", OcrEngine::Paddle => "ocr-engine paddle\n" };
     }
+    text += &format!("takeover {}\n", if settings.takeover { "on" } else { "off" });
+    text += &format!("keep {}\n", if settings.keep { "on" } else { "off" });
+    text += &format!("thumb {}\n", if settings.thumb { "on" } else { "off" });
     text += &format!("check-updates {}\n", if settings.check_updates { "on" } else { "off" });
     text
 }
@@ -460,13 +479,16 @@ mod tests {
             copy_shortcut: Some("shift+KeyC".into()),
             quick_save: Quick::Main,
             save_shortcut: Some("alt+KeyS".into()),
-            last_save: Some(r"C:\Users\me\Pictures\Enquadre 1.png".into()),
+            last_save: Some(r"C:\Users\me\Pictures\Blink 1.png".into()),
             onboarded: true,
             delay: 3,
             exports: 7,
             star_answered: true,
-            check_updates: false,
+            check_updates: true,
             ocr_engine: Some(OcrEngine::Paddle),
+            takeover: false,
+            keep: false,
+            thumb: false,
         };
         assert_eq!(parse(&format(&settings)), settings);
         assert_eq!(parse("garbage\nsnap on"), Settings::default());
@@ -563,12 +585,12 @@ mod tests {
         assert_eq!(expand_tilde(std::path::Path::new("~/"), home), PathBuf::from("/home/vlad"));
         assert_eq!(expand_tilde(std::path::Path::new("~///"), home), PathBuf::from("/home/vlad"));
         assert_eq!(
-            expand_tilde(std::path::Path::new("~/Pictures/Enquadre"), home),
-            PathBuf::from("/home/vlad/Pictures/Enquadre")
+            expand_tilde(std::path::Path::new("~/Pictures/Blink"), home),
+            PathBuf::from("/home/vlad/Pictures/Blink")
         );
         assert_eq!(
-            expand_tilde(std::path::Path::new("~//Pictures/Enquadre"), home),
-            PathBuf::from("/home/vlad/Pictures/Enquadre")
+            expand_tilde(std::path::Path::new("~//Pictures/Blink"), home),
+            PathBuf::from("/home/vlad/Pictures/Blink")
         );
         assert_eq!(
             expand_tilde(std::path::Path::new("/tmp/shots"), home),
@@ -579,13 +601,13 @@ mod tests {
     #[test]
     fn record_saved_keeps_fixed_default_folder_when_ask_save_is_off() {
         let mut settings = Settings {
-            folder: Some(PathBuf::from("/home/vlad/Pictures/Enquadre")),
+            folder: Some(PathBuf::from("/home/vlad/Pictures/Blink")),
             ask_save: false,
             ..Settings::default()
         };
         let other = PathBuf::from("/tmp/one-off.png");
         record_saved(&mut settings, &other);
-        assert_eq!(settings.folder, Some(PathBuf::from("/home/vlad/Pictures/Enquadre")));
+        assert_eq!(settings.folder, Some(PathBuf::from("/home/vlad/Pictures/Blink")));
         assert_eq!(settings.last_save, Some(other));
 
         settings.ask_save = true;

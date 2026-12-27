@@ -3,16 +3,20 @@
 //! after-capture); each part lives in its own submodule.
 
 mod editor;
+mod long;
 mod overlay;
 mod shortcut;
+mod thumb;
 mod tray;
 
 pub(crate) use shortcut::{DEFAULT_KEY, forward_print_screen, shortcut_name};
+pub(crate) use editor::editor_hwnd;
 pub(crate) use tray::{set_start_with_windows, starts_with_windows};
 
 use editor::*;
 use overlay::*;
 use shortcut::*;
+use thumb::{after_shot, spare_folder};
 use tray::*;
 
 use crate::{chrome::{self, Action}, protocol::Rect, selector::{Key, Mods, Response, Selector}, editor_ui, pixels, protocol::{EditorInput, Handoff}, render::Format, settings};
@@ -46,10 +50,12 @@ struct Point(i32, i32);
 
 const TRAY: u32 = WM_APP + 1;
 const NOTIFY: u32 = WM_APP + 2;
-const CLASS: PCWSTR = w!("Enquadre.Window");
+const CLASS: PCWSTR = w!("Blink.Window");
 use windows_sys::core::PCWSTR;
 const OVERLAY: usize = 1;
 const COUNTDOWN: usize = 4;
+/// The little picture after a screenshot.
+const THUMB: usize = 5;
 /// A settings or welcome process exited; the capture settings may have changed.
 const SETTINGS_CLOSED: u32 = WM_APP + 3;
 /// An update check finished on a worker thread.
@@ -58,6 +64,10 @@ const UPDATE_CHECKED: u32 = WM_APP + 4;
 const UPDATE_INSTALLED: u32 = WM_APP + 5;
 /// Replace the hidden selection HWND after the previous overlay's resources are released.
 const PREPARE_OVERLAY: u32 = WM_APP + 6;
+/// The files of the last screenshot are written.
+const SHOT_SAVED: u32 = WM_APP + 7;
+/// A long page is joined.
+const LONG_DONE: u32 = WM_APP + 8;
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
 
 #[derive(Clone)]
@@ -82,6 +92,7 @@ struct App {
     editor_commands: Option<async_channel::Sender<EditorCommand>>,
     /// Tray process only: the hidden editor for the active capture.
     editor: Option<PreparedEditor>,
+    shot: Option<thumb::Shot>,
     parked_editor: Option<PreparedEditor>,
     /// The last selection used, with the desktop it was on, for R on the next capture.
     last_region: Option<(RECT, RECT)>,
@@ -157,7 +168,7 @@ fn alert(owner: HWND, message: &str) {
         MessageBoxW(
             owner,
             text16(message).as_ptr(),
-            w!("Enquadre"),
+            w!("Blink"),
             MB_OK | MB_ICONWARNING,
         );
     }
@@ -220,7 +231,7 @@ fn idle() -> bool {
     APP.with(|app| {
         let app = app.borrow();
         app.window.is_null()
-    })
+    }) && !long::BUSY.load(std::sync::atomic::Ordering::Acquire)
 }
 
 fn monitor_info(anchor: POINT) -> Option<MONITORINFO> {
@@ -272,9 +283,9 @@ fn save(hwnd: HWND, image: &RgbaImage, format: Format) -> Option<PathBuf> {
     let mut path = vec![0u16; 32768];
     let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
     unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
-    // Sortable and unique to the second; dots, not colons, which file names can't hold.
+    // Sortable, unique to the second, and without spaces, which terminals split names at.
     let filename = text16(&format!(
-        "Enquadre {:04}-{:02}-{:02} {:02}.{:02}.{:02}.{}",
+        "Blink_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.{}",
         now.wYear,
         now.wMonth,
         now.wDay,
@@ -318,23 +329,31 @@ fn save(hwnd: HWND, image: &RgbaImage, format: Format) -> Option<PathBuf> {
 /// Saves `image` as a timestamped file in the configured save folder without a dialog,
 /// returning the saved path or an error message naming the destination folder.
 fn save_to_folder_result(image: &RgbaImage, format: Format) -> Result<PathBuf, String> {
+    save_in(settings::load().save_folder(), image, format)
+}
+
+fn save_in(folder: PathBuf, image: &RgbaImage, format: Format) -> Result<PathBuf, String> {
+    let path = write_in(&folder, image, format)?;
+    settings::saved(&path);
+    Ok(path)
+}
+
+/// Writes `image` under a new name, without making it the last save the person made.
+fn write_in(folder: &std::path::Path, image: &RgbaImage, format: Format) -> Result<PathBuf, String> {
     let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
     unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
     let saved = settings::load();
-    let folder = saved.save_folder();
     let stem = format!(
-        "Enquadre {:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        "Blink_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
     );
-    let path = crate::render::save_new(image, &folder, &stem, format, saved.quality)
+    crate::render::save_new(image, folder, &stem, format, saved.quality)
         .map_err(|error| {
             format!(
                 "Could not save to {}. {error}. Choose a writable Save folder in Settings.",
                 folder.display()
             )
-        })?;
-    settings::saved(&path);
-    Ok(path)
+        })
 }
 
 /// Saves `image` to the configured save folder without a dialog, alerting `hwnd` on failure.
@@ -354,7 +373,7 @@ fn quick_save(hwnd: HWND, image: &RgbaImage) -> Option<PathBuf> {
 }
 
 /// Opens Explorer on the folder of `path` with the file selected.
-fn reveal(path: &std::path::Path) {
+pub(crate) fn reveal(path: &std::path::Path) {
     use std::os::windows::process::CommandExt;
     // raw_arg: Explorer parses /select, itself and wants the path quoted after the comma.
     let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
@@ -367,40 +386,87 @@ fn reveal(path: &std::path::Path) {
 static AFTER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
 
 fn after_capture(image: RgbaImage, saved: Option<PathBuf>) {
-    let Some(command) = crate::after::command() else {
+    let keep = saved.is_none() && settings::load().keep;
+    if !keep && crate::after::command().is_none() {
         return;
-    };
+    }
     let tray = APP.with(|app| app.borrow().tray) as usize;
-    let worker = std::thread::spawn(move || {
-        let outcome = match &saved {
-            Some(path) => crate::after::run(&command, path),
-            None => crate::after::run_on_image(&command, &image),
-        };
-        let (message, is_error) = match outcome {
-            Ok(Some(link)) if pixels::copy_text_from_worker(&link) => (format!("Copied link {link}"), false),
-            Ok(Some(_)) => {
-                let message = "Could not copy the after-capture link.";
-                if tray == 0 {
-                    alert(null_mut(), message);
-                    return;
-                }
-                (message.to_owned(), true)
-            }
-            Ok(None) => return,
-            Err(error) => (crate::after::failure_message(&error), true),
-        };
-        if tray != 0 {
-            let message = Box::into_raw(Box::new(message));
-            unsafe {
-                if PostMessageW(tray as HWND, NOTIFY, usize::from(is_error), message as isize) == 0 {
-                    drop(Box::from_raw(message));
-                }
-            }
+    // Off this thread, so a copy is as quick as before.
+    run_worker(move || {
+        if keep && let Err(error) = write_in(&settings::gallery_folder(), &image, Format::Png) {
+            crate::debug::mark("win.keep_failed");
+            eprintln!("{error}");
         }
+        run_after(image, saved, tray);
     });
+}
+
+fn run_worker(work: impl FnOnce() + Send + 'static) {
+    let worker = std::thread::spawn(work);
     let mut running = AFTER.lock().unwrap();
     running.retain(|worker| !worker.is_finished());
     running.push(worker);
+}
+
+fn run_after(image: RgbaImage, saved: Option<PathBuf>, tray: usize) {
+    let Some(command) = crate::after::command() else {
+        return;
+    };
+    let outcome = match &saved {
+        Some(path) => crate::after::run(&command, path),
+        None => crate::after::run_on_image(&command, &image),
+    };
+    let (message, is_error) = match outcome {
+        Ok(Some(link)) if pixels::copy_text_from_worker(&link) => (format!("Copied link {link}"), false),
+        Ok(Some(_)) => {
+            let message = "Could not copy the after-capture link.";
+            if tray == 0 {
+                alert(null_mut(), message);
+                return;
+            }
+            (message.to_owned(), true)
+        }
+        Ok(None) => return,
+        Err(error) => (crate::after::failure_message(&error), true),
+    };
+    if tray != 0 {
+        let message = Box::into_raw(Box::new(message));
+        unsafe {
+            if PostMessageW(tray as HWND, NOTIFY, usize::from(is_error), message as isize) == 0 {
+                drop(Box::from_raw(message));
+            }
+        }
+    }
+}
+
+/// Copies one picture as an image, or several as files, which chats, mail and folders paste all
+/// at once.
+pub(crate) fn copy_pictures(hwnd: HWND, paths: &[PathBuf]) -> bool {
+    if let [path] = paths
+        && let Ok(image) = image::open(path)
+    {
+        return copy(hwnd, &image.into_rgba8());
+    }
+    pixels::copy_files(hwnd, paths)
+}
+
+/// Moves files to the Recycle Bin.
+pub(crate) fn recycle(hwnd: HWND, paths: &[PathBuf]) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let from: Vec<u16> = paths.iter().flat_map(|path| path.as_os_str().encode_wide().chain([0])).chain([0]).collect();
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd,
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT) as u16,
+        ..Default::default()
+    };
+    unsafe { SHFileOperationW(&mut operation) == 0 && operation.fAnyOperationsAborted == 0 }
+}
+
+/// Opens a picture in the editor, in a process of its own.
+pub(crate) fn edit_file(path: &std::path::Path) -> bool {
+    spawn_editor(path.as_os_str()).is_some()
 }
 
 fn copy(hwnd: HWND, image: &RgbaImage) -> bool {
@@ -487,6 +553,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     }
                     return 0;
                 }
+                SHOT_SAVED => {
+                    thumb::saved();
+                    return 0;
+                }
+                LONG_DONE => {
+                    long::finished();
+                    return 0;
+                }
                 UPDATE_CHECKED => {
                     drain_update_results();
                     return 0;
@@ -497,6 +571,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 WM_COPYDATA => {
                     return handle_update_copydata(lp);
+                }
+                WM_TIMER if wp == SAY_TIMER => {
+                    KillTimer(hwnd, SAY_TIMER);
+                    unsay();
+                    return 0;
                 }
                 WM_TIMER if wp == DELAY_TIMER => {
                     countdown_tick(hwnd);
@@ -559,6 +638,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 _ => {}
             }
+        } else if kind == THUMB {
+            return thumb::message(hwnd, msg, wp, lp);
         } else {
             match msg {
                 WM_ERASEBKGND => return 1,
@@ -607,7 +688,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         app.borrow()
                             .overlay
                             .as_ref()
-                            .is_some_and(|o| o.sel.selected && contains(o.actions, cursor_client(hwnd)))
+                            .is_some_and(|o| {
+                                let at = cursor_client(hwnd);
+                                o.tool_at(at).is_some() || (o.sel.selected && contains(o.actions, at))
+                            })
                     });
                     SetCursor(LoadCursorW(
                         null_mut(),

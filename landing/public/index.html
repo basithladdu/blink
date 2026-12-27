@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blink: a fast, free screenshot tool for Windows</title>
+<meta name="description" content="Freeze the screen, drag a box, copy. Take many screenshots in one go. Free for Windows 10 and 11. Try it here in your browser first.">
+<link rel="canonical" href="https://blink.wedevit.in/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://blink.wedevit.in/">
+<meta property="og:title" content="Blink: catch me blinking">
+<meta property="og:description" content="Freeze the screen, drag a box, copy. Try it in your browser.">
+<meta property="og:image" content="https://blink.wedevit.in/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A yellow face with one eye caught mid-blink inside a screenshot box, and the word Blink">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffb91d">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<section class="play" aria-labelledby="h">
+  <nav class="reach" aria-label="Contact and support">
+    <a href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.800 12 15.300l4.500-4.500M4.500 19.500h15"/></svg>Download</a>
+    <a href="#contact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.500h3.600l1.800 4.600-2.300 1.700a12 12 0 006.100 6.100l1.700-2.300 4.600 1.800V19a1.800 1.800 0 01-1.900 1.800A16.800 16.800 0 013.200 5.400 1.800 1.800 0 015 3.500z"/></svg>Contact</a>
+    <a href="#support"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11.400C8.700 9.200 7 7.600 7 5.600a2.550 2.550 0 0 1 5-.8 2.550 2.550 0 0 1 5 .8c0 2-1.700 3.600-5 5.800z"/><path d="M2.500 14.300h3.300c1.300 0 2.200.6 3.200 1.400h3.600a1.550 1.550 0 0 1 0 3.100H9.400M14 17.400l5-2.600a1.550 1.550 0 0 1 1.600 2.650l-5.900 3.550a5 5 0 0 1-3.800.4L5.800 19.900H2.500"/></svg>Support</a>
+  </nav>
+  <div class="top">
+    <h1 id="h">Catch me blinking</h1>
+    <p>Freeze the screen, drag a box, copy. Try it here.</p>
+  </div>
+  <div class="stage" id="stage" tabindex="-1" role="group" aria-label="Screenshot area">
+    <canvas id="c" aria-hidden="true"></canvas>
+    <span id="size" hidden></span>
+  </div>
+  <div class="bar">
+    <p id="say" role="status">Wait for the blink, then freeze it.</p>
+    <button id="freeze" class="main">Freeze</button>
+    <span id="done" hidden>
+      <button id="copy" class="main">Copy</button>
+      <button id="save">Save</button>
+      <button id="again">Try again</button>
+    </span>
+  </div>
+  <noscript><p class="nos">The try-it needs JavaScript. The rest of the page works without it.</p></noscript>
+</section>
+
+<section class="hero" aria-labelledby="get">
+  <h2 id="get">Get Blink for Windows</h2>
+  <p class="keys"><kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.300 10.500 4.200v7.300H3zM11.500 4.050 21 2.700v8.800h-9.500zM3 12.500h7.500v7.300L3 18.700zM11.500 12.500H21v8.800l-9.500-1.350z"/></svg>Win</kbd><i>+</i><kbd>Shift</kbd><i>+</i><kbd>S</kbd></p>
+  <p class="instead">opens Blink instead of the <span><img src="/logos/snipping-tool.png" width="30" height="30" alt="">Snipping Tool</span></p>
+  <ul class="marks"><li>Free</li><li>No account</li></ul>
+  <p><a class="btn down" href="/Blink-Setup.exe" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.800 12 15.300l4.500-4.500M4.500 19.500h15"/></svg>Download<small>2.3 MB</small></a></p>
+  <p class="small">Windows 10 or 11, 64-bit</p>
+  <p><a class="hub" href="https://github.com/basithladdu/blink" target="_blank" rel="noopener noreferrer"><img src="/logos/github.svg" width="24" height="24" alt="">See the code on GitHub</a></p>
+</section>
+
+<section class="words">
+  <h2>Install it</h2>
+  <ol>
+    <li>Open <b>Blink-Setup.exe</b> from your Downloads.</li>
+    <li>Windows may say <b>"Windows protected your PC"</b>. Blink is new and not signed yet, so Windows does not know it. Press <b>More info</b>, then <b>Run anyway</b>.</li>
+    <li>Press <b>Install</b>, then <b>Finish</b>.</li>
+    <li>Press <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd> and drag a box. It is copied when you let go.</li>
+    <li>Press <kbd>Ctrl</kbd> <kbd>V</kbd> where you want it, or click the small picture in the corner.</li>
+  </ol>
+
+  <h2>Every kind of screenshot</h2>
+  <ul>
+    <li><b>Area or window.</b> Drag a box, or click a window.</li>
+    <li><b>Freehand.</b> Draw round any shape.</li>
+    <li><b>Full screen,</b> or all your screens together.</li>
+    <li><b>Same area</b> as last time, in one click.</li>
+    <li><b>Long page.</b> Blink scrolls down and joins it into one picture. Pages with moving parts may stop early.</li>
+    <li><b>Copy words.</b> Drag over any text, even in a photo or a video, and paste it as text.</li>
+    <li><b>Several.</b> Drag as many as you want, then press Enter. One paste brings them all, in apps that take files.</li>
+    <li><b>In 3 seconds.</b> Time to open a menu first.</li>
+  </ul>
+
+  <h2>Gallery</h2>
+  <p>Every screenshot is kept on your PC. Pick one or many, then copy, edit, find or delete them. Right-click Blink near the clock and press <b>Gallery</b>.</p>
+
+  <h2>Your own keys</h2>
+  <p>Right-click Blink near the clock, press <b>Change keys</b>, then <b>Change</b>. Press the keys you want. They work beside <kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd>, or you can switch that off and use only yours.</p>
+
+  <h2>Easy to paste</h2>
+  <ul>
+    <li><b>Copied at once.</b> Let go of the mouse and it is ready.</li>
+    <li><b>A small picture</b> waits in the corner. Click it to paste where you were typing, or drag it into an app or folder. It never presses Send.</li>
+    <li><b>For developers.</b> Paste in a terminal and you get the file path. In a code editor, press Paste path.</li>
+  </ul>
+
+  <h2>And after that</h2>
+  <ul>
+    <li><b>Mark it up</b> with arrows, text and numbered steps</li>
+    <li><b>Hide</b> phone numbers and names before you share</li>
+    <li><b>Pick a colour</b> from the screen and copy its code</li>
+  </ul>
+
+  <h2>How fast</h2>
+  <p>From the key press to the capture screen. Shorter is better.</p>
+  <dl class="race">
+    <dt>Blink</dt><dd><i class="fast"></i><b>68 ms</b></dd>
+    <dt>Snipping Tool</dt><dd><i class="slow"></i><b>530 ms</b></dd>
+  </dl>
+  <p class="small">Average of ten key presses each. Windows 11 laptop, 16 GB memory, December 2026. While it waits, Blink uses about 4 MB of its own memory.</p>
+
+  <h2>Want the old one back?</h2>
+  <p>Open Windows Settings, then Apps, then Installed apps. Find Blink and press Uninstall. Win + Shift + S opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.</p>
+
+  <h2>Whose work this is</h2>
+  <p>Blink is built on <a href="https://github.com/Microck/enquadre">enquadre</a>, a free and open tool by Microck, under the AGPL-3.0 licence. The idea and most of the app code are theirs. We added the extra kinds of screenshot, the gallery, easy paste and this site. Our code is <a href="https://github.com/basithladdu/blink">on GitHub</a>, or <a href="/blink-source.zip" download>download it</a>.</p>
+
+  <h2>Privacy</h2>
+  <p>The app sends nothing to us. Your screenshots stay on your PC. No cookies, no visitor tracking. The picture you catch stays on your device. Your browser keeps one small note, only on your device, so a pop-up you have seen does not come back.</p>
+</section>
+<section class="people">
+  <div class="support" id="support" tabindex="-1">
+    <a class="btn cof" href="https://buymeacoffee.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/buymeacoffee.svg" width="20" height="28" alt="">Buy me a coffee</a>
+  </div>
+
+  <div class="contact" id="contact" tabindex="-1">
+    <img class="me" src="/basith.webp" width="560" height="700" alt="Basith, smiling, arms crossed, in a black hoodie" loading="lazy">
+    <div>
+    <h2>I’m Basith</h2>
+    <p>Blink is made at <a href="https://www.wedevit.in/" target="_blank" rel="noopener noreferrer">WEDEVIT</a>, a startup agency. Something broken, or an idea for Blink? WhatsApp is the fastest.</p>
+    <ul>
+      <li><a href="https://instagram.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/instagram.svg" width="28" height="28" alt=""><span>Instagram<b>@basithladdu</b></span></a></li>
+      <li><a href="https://x.com/basithladoo" target="_blank" rel="noopener noreferrer"><img src="/logos/twitter.svg" width="28" height="28" alt=""><span>Twitter<b>@basithladoo</b></span></a></li>
+      <li><a href="https://wa.me/919553321211?text=Hi%20Basith%2C%20I%20saw%20Blink." target="_blank" rel="noopener noreferrer"><img src="/logos/whatsapp.svg" width="28" height="28" alt=""><span>WhatsApp<b>95533 21211</b></span></a></li>
+      <li><a href="mailto:basithladoo@gmail.com"><img src="/logos/gmail.svg" width="28" height="28" alt=""><span>Email<b>basithladoo@gmail.com</b></span></a></li>
+      <li><a href="mailto:workwithdevit@gmail.com"><img src="/logos/gmail.svg" width="28" height="28" alt=""><span>Email the software agency I run<b>workwithdevit@gmail.com</b></span></a></li>
+      <li><a href="https://github.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/github.svg" width="28" height="28" alt=""><span>GitHub<b>basithladdu</b></span></a></li>
+    </ul>
+    </div>
+  </div>
+</section>
+</main>
+<footer>
+  <p class="small">Snipping Tool is made by Microsoft. Blink is not connected to Microsoft.</p>
+</footer>
+<dialog id="ask" aria-labelledby="ask-h">
+  <button class="x" data-close aria-label="Close">✕</button>
+  <div class="give">
+    <h2 id="ask-h">Like Blink?</h2>
+    <p class="go"><a class="btn cof" href="https://buymeacoffee.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/buymeacoffee.svg" width="20" height="28" alt="">Buy me a coffee</a></p>
+    <button class="later" data-close>Not now</button>
+  </div>
+  <div class="thanks" role="status" hidden>
+    <h2>Thank you</h2>
+    <p>If you sent something, it helps me keep Blink free. Love you, mwuah!</p>
+    <p class="go"><button class="main" data-close>Keep playing</button></p>
+  </div>
+</dialog>
+<dialog id="hire" aria-labelledby="hire-h">
+  <button class="x" data-close aria-label="Close">✕</button>
+  <h2 id="hire-h">Want us to build your software?</h2>
+  <p>WEDEVIT is my startup, a software development agency. We made this site. Tell us what you need.</p>
+  <p class="go">
+    <a class="btn main" href="https://www.wedevit.in/" target="_blank" rel="noopener noreferrer">Visit wedevit.in</a>
+    <a class="btn" href="https://wa.me/919553321211?text=Hi%20Basith%2C%20I%20saw%20Blink." target="_blank" rel="noopener noreferrer"><img src="/logos/whatsapp.svg" width="24" height="24" alt="">WhatsApp me</a>
+    <a class="btn" href="mailto:workwithdevit@gmail.com?subject=Build%20my%20software"><img src="/logos/gmail.svg" width="24" height="24" alt="">Email us</a>
+  </p>
+  <button class="later" data-close>Not now</button>
+</dialog>
+<script src="/app.js" defer></script>
+<script src="/ask.js" defer></script>
+</body>
+</html>

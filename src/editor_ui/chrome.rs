@@ -148,7 +148,7 @@ impl EditorView {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Enquadre"),
+                    .child("Blink"),
             );
         let file = div()
             .flex()

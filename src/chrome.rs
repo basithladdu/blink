@@ -16,9 +16,15 @@ pub enum Action {
     Copy,
     Save,
     Edit,
+    /// Keep this selection and pick another one on the same frozen screen.
+    #[cfg(windows)]
+    Add,
 }
 
 impl Action {
+    #[cfg(windows)]
+    pub const ALL: [Action; 4] = [Action::Copy, Action::Save, Action::Edit, Action::Add];
+    #[cfg(not(windows))]
     pub const ALL: [Action; 3] = [Action::Copy, Action::Save, Action::Edit];
 
     /// The pre-shaped Inter label and its advance in logical pixels.
@@ -27,6 +33,8 @@ impl Action {
             Self::Copy => COPY,
             Self::Save => SAVE,
             Self::Edit => EDIT,
+            #[cfg(windows)]
+            Self::Add => ADD,
         }
     }
 
@@ -36,6 +44,8 @@ impl Action {
             Action::Copy => "copy.svg",
             Action::Save => "download.svg",
             Action::Edit => "pen.svg",
+            #[cfg(windows)]
+            Action::Add => "plus.svg",
         }
     }
 }
@@ -63,7 +73,8 @@ pub fn cycle_focus(focus: Option<usize>, count: usize, back: bool) -> usize {
     }
 }
 
-const ICONS: [(&str, &str); 3] = [
+const ICONS: [(&str, &str); 4] = [
+    ("plus.svg", include_str!("../assets/icons/plus.svg")),
     ("copy.svg", include_str!("../assets/icons/copy.svg")),
     ("download.svg", include_str!("../assets/icons/download.svg")),
     ("pen.svg", include_str!("../assets/icons/pen.svg")),
@@ -300,7 +311,267 @@ pub fn format_hex([r, g, b]: [u8; 3]) -> String {
 /// A visible activation prompt while Windows keeps keyboard focus in another app.
 #[cfg(windows)]
 pub fn activation_prompt(scale: f32) -> Sprite {
-    let (path, advance) = ACTIVATE_CAPTURE;
+    notice(scale, ACTIVATE_CAPTURE)
+}
+
+/// Shown between two selections of one multi-screenshot.
+#[cfg(windows)]
+pub fn shots_hint(scale: f32) -> Sprite {
+    notice(scale, SHOTS_HINT)
+}
+
+/// Shown when Several is picked, before the first selection.
+#[cfg(windows)]
+pub fn several_hint(scale: f32) -> Sprite {
+    notice(scale, SEVERAL_HINT)
+}
+
+#[cfg(windows)]
+pub fn long_hint(scale: f32) -> Sprite {
+    notice(scale, LONG_HINT)
+}
+
+#[cfg(windows)]
+pub fn words_hint(scale: f32) -> Sprite {
+    notice(scale, WORDS_HINT)
+}
+
+/// One of Blink's own messages, or None when `message` is not one of them.
+#[cfg(windows)]
+pub fn say(scale: f32, message: &str) -> Option<Sprite> {
+    let (_, path, width) = SAYS.iter().find(|say| say.0 == message)?;
+    Some(notice(scale, (path, *width)))
+}
+
+#[cfg(windows)]
+pub fn long_busy(scale: f32) -> Sprite {
+    notice(scale, LONG_BUSY)
+}
+
+/// The kinds of screenshot offered along the top of the capture screen.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tool {
+    Area,
+    Free,
+    Screen,
+    All,
+    Again,
+    Long,
+    Words,
+    Several,
+    Delay,
+}
+
+#[cfg(windows)]
+impl Tool {
+    fn label(self) -> (&'static str, f32) {
+        match self {
+            Tool::Area => T_AREA,
+            Tool::Free => T_FREE,
+            Tool::Screen => T_SCREEN,
+            Tool::All => T_ALL,
+            Tool::Again => T_AGAIN,
+            Tool::Long => T_LONG,
+            Tool::Words => T_WORDS,
+            Tool::Several => T_SEVERAL,
+            Tool::Delay => T_DELAY,
+        }
+    }
+}
+
+/// A row of text buttons in a panel: where each starts and how wide it is, logical pixels.
+#[cfg(windows)]
+fn row_spans(labels: &[(&'static str, f32)], pad: f32) -> Vec<(f32, f32)> {
+    let mut x = BAR_PAD;
+    labels
+        .iter()
+        .map(|label| {
+            let span = (x, label.1.ceil() + 2. * pad);
+            x += span.1 + GAP;
+            span
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn row_svg(labels: &[(&'static str, f32)], pad: f32, y: f32, lit: impl Fn(usize) -> Option<&'static str>) -> String {
+    let mut body = String::new();
+    for (i, ((path, _), (x, w))) in labels.iter().zip(row_spans(labels, pad)).enumerate() {
+        if let Some(fill) = lit(i) {
+            body += &format!(r#"<rect x="{x}" y="{y}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
+        }
+        body += &format!(r#"<path transform="translate({} {})" fill="{TEXT}" d="{path}"/>"#, x + pad, y + BUTTON_H / 2. + 5.);
+    }
+    body
+}
+
+/// The strip of screenshot kinds. `on` marks the ones in use.
+#[cfg(windows)]
+pub fn tools(scale: f32, tools: &[Tool], on: &[Tool], hot: Option<usize>) -> Arc<Sprite> {
+    // Drawing it takes longer than showing it, and nearly every capture starts with the same one.
+    type Drawn = (u32, Vec<Tool>, Vec<Tool>, Option<usize>, Arc<Sprite>);
+    static DRAWN: Mutex<Vec<Drawn>> = Mutex::new(Vec::new());
+    let mut drawn = DRAWN.lock().unwrap();
+    if let Some(d) = drawn.iter().find(|d| d.0 == scale.to_bits() && d.1 == tools && d.2 == on && d.3 == hot) {
+        return d.4.clone();
+    }
+    let labels: Vec<_> = tools.iter().map(|t| t.label()).collect();
+    let (w, h) = tools_size(tools);
+    let body = row_svg(&labels, TOOL_PAD, BAR_PAD, |i| {
+        if on.contains(&tools[i]) { Some("url(#primary)") } else { (hot == Some(i)).then_some(GHOST_HOVER) }
+    });
+    let art = Arc::new(sprite(&panel(w, h, 12., false, &body), w, h, scale, 0.));
+    if drawn.len() > 24 {
+        drawn.remove(0);
+    }
+    drawn.push((scale.to_bits(), tools.to_vec(), on.to_vec(), hot, art.clone()));
+    art
+}
+
+#[cfg(windows)]
+const TOOL_PAD: f32 = 11.;
+
+#[cfg(windows)]
+fn tools_size(tools: &[Tool]) -> (f32, f32) {
+    let labels: Vec<_> = tools.iter().map(|t| t.label()).collect();
+    let (x, w) = row_spans(&labels, TOOL_PAD).last().copied().unwrap_or_default();
+    (x + w + BAR_PAD, BUTTON_H + 2. * BAR_PAD)
+}
+
+/// The tool under `p`, in physical pixels from the strip's corner.
+#[cfg(windows)]
+pub fn tool_at(scale: f32, tools: &[Tool], p: (i32, i32)) -> Option<usize> {
+    let labels: Vec<_> = tools.iter().map(|t| t.label()).collect();
+    row_at(&row_spans(&labels, TOOL_PAD), BAR_PAD, scale, p)
+}
+
+#[cfg(windows)]
+fn row_at(spans: &[(f32, f32)], y: f32, scale: f32, p: (i32, i32)) -> Option<usize> {
+    let (px, py) = (p.0 as f32 / scale, p.1 as f32 / scale);
+    if py < y || py >= y + BUTTON_H {
+        return None;
+    }
+    spans.iter().position(|&(x, w)| px >= x && px < x + w)
+}
+
+/// What a click on the little picture shown after a screenshot does.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ThumbPart {
+    Paste,
+    PastePath,
+    Edit,
+    Save,
+    Close,
+}
+
+#[cfg(windows)]
+const THUMB_PARTS: [(ThumbPart, (&str, f32)); 4] =
+    [(ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE)];
+#[cfg(windows)]
+const THUMB_PAD: f32 = 11.;
+/// The picture's box inside the thumbnail, logical pixels: left, top, height.
+#[cfg(windows)]
+const THUMB_BOX: (f32, f32, f32) = (8., 8., 132.);
+#[cfg(windows)]
+const THUMB_ROW: f32 = 172.;
+
+#[cfg(windows)]
+pub fn thumb_size() -> (f32, f32) {
+    let (x, w) = *row_spans(&THUMB_PARTS.map(|p| p.1), THUMB_PAD).last().unwrap();
+    (x + w + BAR_PAD, THUMB_ROW + BUTTON_H + BAR_PAD)
+}
+
+#[cfg(windows)]
+pub fn thumb_part(scale: f32, p: (i32, i32)) -> Option<ThumbPart> {
+    let (w, h) = thumb_size();
+    let (x, y) = (p.0 as f32 / scale, p.1 as f32 / scale);
+    if x < 0. || y < 0. || x >= w || y >= h {
+        return None;
+    }
+    if x >= w - 32. && y < 32. {
+        return Some(ThumbPart::Close);
+    }
+    match row_at(&row_spans(&THUMB_PARTS.map(|p| p.1), THUMB_PAD), THUMB_ROW, scale, p) {
+        Some(i) => Some(THUMB_PARTS[i].0),
+        None => (y < THUMB_ROW).then_some(ThumbPart::Paste),
+    }
+}
+
+/// `picture` made small enough for the thumbnail's box. Done once, as the full one can be huge.
+#[cfg(windows)]
+pub fn thumb_picture(scale: f32, picture: &image::RgbaImage) -> image::RgbaImage {
+    let (bw, bh) = ((thumb_size().0 - 2. * THUMB_BOX.0) * scale, THUMB_BOX.2 * scale);
+    let fit = (bw / picture.width() as f32).min(bh / picture.height() as f32).min(1.);
+    let size = |v: u32| ((v as f32 * fit) as u32).max(1);
+    image::imageops::thumbnail(picture, size(picture.width()), size(picture.height()))
+}
+
+/// The little picture shown after a screenshot, with its buttons. `count` shows on several.
+#[cfg(windows)]
+pub fn thumb(scale: f32, small: &image::RgbaImage, count: usize, hot: Option<ThumbPart>) -> Sprite {
+    let (w, h) = thumb_size();
+    let labels = THUMB_PARTS.map(|p| p.1);
+    let mut body = format!(
+        r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#141416"/>"##,
+        THUMB_BOX.0, THUMB_BOX.1, w - 2. * THUMB_BOX.0, THUMB_BOX.2
+    );
+    let tip = THUMB_TIP.1 * 0.9;
+    body += &format!(r#"<path transform="translate({} 160) scale(0.9)" fill="{SUBTLE}" d="{}"/>"#, (w - tip) / 2., THUMB_TIP.0);
+    body += &row_svg(&labels, THUMB_PAD, THUMB_ROW, |i| {
+        let lit = hot == Some(THUMB_PARTS[i].0);
+        match (i, lit) {
+            (0, true) => Some(PRIMARY_HOVER),
+            (0, false) => Some("url(#primary)"),
+            (_, true) => Some(GHOST_HOVER),
+            _ => None,
+        }
+    });
+    let mut out = sprite(&panel(w, h, 12., true, &body), w, h, scale, SHADOW);
+    let (bx, by) = (
+        out.inset + ((w * scale) as i32 - small.width() as i32) / 2,
+        out.inset + ((THUMB_BOX.1 + THUMB_BOX.2 / 2.) * scale) as i32 - small.height() as i32 / 2,
+    );
+    for (x, y, pixel) in small.enumerate_pixels() {
+        let at = ((y as i32 + by) as usize * out.width as usize + (x as i32 + bx) as usize) * 4;
+        let alpha = u16::from(pixel.0[3]);
+        for c in 0..3 {
+            let (new, old) = (u16::from(pixel.0[c]), u16::from(out.rgba[at + c]));
+            out.rgba[at + c] = ((new * alpha + old * (255 - alpha) + 127) / 255) as u8;
+        }
+    }
+    let close = if hot == Some(ThumbPart::Close) { PRIMARY_PRESSED } else { "#1f1f22" };
+    let cross = sprite(
+        &format!(r##"<circle cx="10" cy="10" r="10" fill="{close}"/><path d="M6.800 6.800l6.400 6.400M13.200 6.800l-6.400 6.400" stroke="{TEXT}" stroke-width="1.500" stroke-linecap="round"/>"##),
+        20., 20., scale, 0.,
+    );
+    let inset = out.inset;
+    let px = |v: f32| (v * scale) as i32 + inset;
+    over(&mut out, &cross, px(w - 32.), px(12.));
+    if count > 1 {
+        over(&mut out, &badge(scale, &count.to_string()), px(12.), px(12.));
+    }
+    out
+}
+
+/// Puts premultiplied `top` on `under` at (x, y); it must fit.
+#[cfg(windows)]
+fn over(under: &mut Sprite, top: &Sprite, x: i32, y: i32) {
+    for row in 0..top.height as usize {
+        for col in 0..top.width as usize {
+            let from = (row * top.width as usize + col) * 4;
+            let to = ((row + y as usize) * under.width as usize + col + x as usize) * 4;
+            let keep = 255 - u16::from(top.rgba[from + 3]);
+            for c in 0..4 {
+                under.rgba[to + c] = top.rgba[from + c] + ((u16::from(under.rgba[to + c]) * keep + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn notice(scale: f32, (path, advance): (&str, f32)) -> Sprite {
     let width = advance + 24.;
     let body = format!(r#"<path transform="translate(12 22)" fill="{TEXT}" d="{path}"/>"#);
     sprite(&panel(width, 34., 7., false, &body), width, 34., scale, 0.)
@@ -451,6 +722,20 @@ pub fn marker_on(rgb: [u8; 3]) -> [u8; 3] {
 mod tests {
     use super::*;
 
+    /// A changed message that is not in the list would go to the tray, where many never see it.
+    #[cfg(windows)]
+    #[test]
+    fn copy_words_answers_are_drawn_on_the_screen() {
+        for source in [include_str!("win/overlay.rs"), include_str!("win/long.rs"), include_str!("win/thumb.rs")] {
+            for said in source.split("notify_error(\"").skip(1) {
+                let said = said.split('"').next().unwrap();
+                assert!(say(1., said).is_some(), "{said}");
+            }
+        }
+        assert!(say(1., "Copied. Press Ctrl + V to paste the words.").is_some());
+        assert!(say(1., "something else").is_none());
+    }
+
     #[test]
     fn concurrent_bar_requests_share_one_panel() {
         // The Wayland warm-up worker can race the first user interaction.
@@ -547,6 +832,28 @@ mod tests {
             unpremultiply(&bar(1.5, Buttons::IconOnly, None, Some(0), None)).save(format!("{dir}/bar-icons.png")).unwrap();
             unpremultiply(&badge(1.5, "934 × 583")).save(format!("{dir}/badge.png")).unwrap();
             unpremultiply(&loupe_badge(2., 1240, 680, [0x3b, 0x82, 0xf6])).save(format!("{dir}/loupe-badge.png")).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn strip_and_thumbnail_buttons_are_where_they_are_drawn() {
+        let all = [Tool::Area, Tool::Free, Tool::Long];
+        let (w, h) = tools_size(&all);
+        let strip = tools(1.5, &all, &[Tool::Area], None);
+        assert_eq!((strip.width, strip.height), ((w * 1.5).ceil() as u32, (h * 1.5).ceil() as u32));
+        assert_eq!(tool_at(1.5, &all, (20, 30)), Some(0));
+        assert_eq!(tool_at(1.5, &all, (strip.width as i32 - 20, 30)), Some(2));
+        assert_eq!(tool_at(1.5, &all, (20, strip.height as i32 + 1)), None);
+        for scale in [1., 1.25, 2.] {
+            let picture = image::RgbaImage::from_pixel(3000, 9000, image::Rgba([9, 200, 9, 255]));
+            let small = thumb_picture(scale, &picture);
+            let art = thumb(scale, &small, 3, None);
+            let (w, h) = ((art.width as i32) - 2 * art.inset, (art.height as i32) - 2 * art.inset);
+            assert_eq!(thumb_part(scale, (w / 2, h / 4)), Some(ThumbPart::Paste));
+            assert_eq!(thumb_part(scale, (w - 12, 12)), Some(ThumbPart::Close));
+            assert_eq!(thumb_part(scale, (w - 14, h - 14)), Some(ThumbPart::Save));
+            assert_eq!(thumb_part(scale, (w + 1, 12)), None);
         }
     }
 

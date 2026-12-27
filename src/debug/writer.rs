@@ -14,7 +14,7 @@ use std::{
 
 /// Acquires a shared lock on `lock_path` for the lifetime of an active logger, and when
 /// `allow_rotate` is true, rotates `path` to `debug.prev.jsonl` first only if an exclusive lock
-/// proves no other Enquadre process is currently writing to it.
+/// proves no other Blink process is currently writing to it.
 pub(super) fn acquire_log_lock(path: &Path, lock_path: &Path, allow_rotate: bool, limit: u64) -> Option<File> {
     if let Some(parent) = lock_path.parent()
         && !parent.as_os_str().is_empty()
@@ -302,7 +302,7 @@ fn writer_loop(
             state.closed = true;
             state.events.clear();
         }
-        eprintln!("Enquadre debug: stopping after write error: {error}");
+        eprintln!("Blink debug: stopping after write error: {error}");
     }
 }
 

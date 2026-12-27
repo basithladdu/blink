@@ -1,3 +1,9 @@
+study/**/*.mp4
+study/**/*.jpg
+study/**/*.json
+node_modules/
+.env*
+.dev.vars
 /target/
 # Screenshots taken while developing or testing can contain personal data. Only shipped
 # artwork is tracked: assets/, the README logo, and the docs site's icons.
@@ -24,3 +30,9 @@
 /website/.taste-skill/
 /website/shots/
 /bench/latency/target/
+
+.wrangler/
+
+# Made by the build, too big for git.
+/landing/public/Blink-Setup.exe
+/landing/public/blink-source.zip

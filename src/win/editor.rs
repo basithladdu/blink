@@ -173,7 +173,7 @@ pub(super) fn restore_editor_focus() -> HWND {
     previous
 }
 
-pub(super) fn editor_hwnd(window: &gpui::Window) -> HWND {
+pub(crate) fn editor_hwnd(window: &gpui::Window) -> HWND {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,

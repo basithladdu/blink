@@ -33,6 +33,9 @@ pub use apply::{
 };
 pub use install::{InstallMethod, install_method, update_package};
 
+/// Blink has no update server yet, and the original app's updates must never replace it.
+pub const ENABLED: bool = false;
+
 pub const RELEASES_URL: &str = "https://github.com/Microck/enquadre/releases";
 const RELEASES_PREFIX: &str = "https://github.com/Microck/enquadre/releases/";
 const DOWNLOAD_PREFIX: &str = "https://github.com/Microck/enquadre/releases/download/";

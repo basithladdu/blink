@@ -1,5 +1,23 @@
 # Changelog
 
+Blink's own changes come first. Everything from 0.1.21 down is enquadre's changelog, by Microck.
+
+## Blink
+
+### 0.2.0, 27 December 2026
+
+First public version, built on enquadre 0.1.21. Windows only.
+
+- Win+Shift+S and Print Screen open Blink instead of the Snipping Tool.
+- A row of tools: area or window, freehand, full screen, all screens, same area, long page, copy words, several, and in 3 seconds.
+- Every screenshot is copied when you let go. A small picture in the corner pastes with a click, or drags into any app. Terminals get the file path.
+- A gallery of every screenshot, with copy, edit, show in folder and delete.
+- Change keys, from the menu near the clock.
+- A Windows installer. Uninstalling gives Win+Shift+S back to the Snipping Tool.
+- Blink never checks enquadre's server for updates.
+
+## enquadre
+
 ### 0.1.21
 
 - On macOS, the capture overlay keeps the crosshair cursor when started from a background shortcut and restores the normal pointer outside the capture panel.

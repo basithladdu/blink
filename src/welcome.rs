@@ -1,5 +1,5 @@
-//! The first-launch window (`Enquadre --welcome`): the capture shortcut, Start at login, where
-//! Enquadre lives, and on macOS the Screen Recording permission. The tray opens it once, when
+//! The first-launch window (`Blink --welcome`): the capture shortcut, Start at login, where
+//! Blink lives, and on macOS the Screen Recording permission. The tray opens it once, when
 //! the settings file says it hasn't been shown, and releases its shortcuts while it is open so
 //! the current key can be pressed here too. Every change is saved at once; closing the window
 //! in any way keeps the defaults.
@@ -11,7 +11,7 @@ use crate::settings;
 use gpui::prelude::*;
 use gpui::{App, Bounds, Context, Entity, FontWeight, Window, div, px, rgb, rgba, size};
 
-const WIDTH: f32 = 400.;
+const WIDTH: f32 = 440.;
 
 /// What the shortcut row offers on this desktop.
 #[derive(Clone, Copy, PartialEq)]
@@ -28,6 +28,10 @@ struct Welcome {
     /// The field the settings window uses too.
     shortcut: Entity<CaptureShortcut>,
     login: bool,
+    #[cfg(windows)]
+    takeover: bool,
+    #[cfg(windows)]
+    takeover_flips: usize,
     /// Count of switch changes, so only a changed switch animates.
     flips: usize,
     #[cfg(target_os = "linux")]
@@ -120,7 +124,7 @@ impl Render for Welcome {
                                     cx.notify();
                                 })),
                         ),
-                    None => div().text_size(px(12.)).text_color(rgb(0xff8a8a)).child("Could not get the path to Enquadre."),
+                    None => div().text_size(px(12.)).text_color(rgb(0xff8a8a)).child("Could not get the path to Blink."),
                 };
                 div()
                     .flex()
@@ -156,6 +160,28 @@ impl Render for Welcome {
             .child(login_label)
             .child(switch("login", self.login, (self.flips > 0).then_some(self.flips)));
 
+        #[cfg(windows)]
+        let takeover = Some(
+            div()
+                .id("takeover")
+                .flex()
+                .items_center()
+                .justify_between()
+                .min_h(px(40.))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.takeover = !this.takeover;
+                    this.takeover_flips += 1;
+                    let on = this.takeover;
+                    let _ = settings::update(|s| s.takeover = on);
+                    cx.notify();
+                }))
+                .child("Use Win + Shift + S and Print Screen")
+                .child(switch("takeover", self.takeover, (self.takeover_flips > 0).then_some(self.takeover_flips))),
+        );
+        #[cfg(not(windows))]
+        let takeover: Option<gpui::Div> = None;
+
         #[cfg(target_os = "macos")]
         let permission = {
             let granted = permission::granted();
@@ -176,7 +202,7 @@ impl Render for Welcome {
                                     .flex()
                                     .flex_col()
                                     .child("Screen recording")
-                                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child("macOS asks once so Enquadre can see the screen.")),
+                                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child("macOS asks once so Blink can see the screen.")),
                             )
                             .child(
                                 button("allow", false)
@@ -206,6 +232,7 @@ impl Render for Welcome {
             .text_size(px(14.))
             .text_color(rgb(TEXT))
             .child(div().mb(px(16.)).child(icon_svg("logo.svg", 24., ACCENT)))
+            .children(takeover)
             .child(shortcut)
             .child(login)
             .children(permission)
@@ -215,7 +242,7 @@ impl Render for Welcome {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child(format!("Enquadre lives in your {place}")))
+                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child(format!("Blink lives in your {place}")))
                     .child(
                         button("done", true)
                             .child("Done")
@@ -236,7 +263,7 @@ pub fn run() {
     #[cfg(not(target_os = "linux"))]
     let shortcuts = Shortcuts::Global;
     // Room for the shortcut field's second line (a problem, or Reset to the default).
-    let height = 232.;
+    let height = if cfg!(windows) { 272. } else { 232. };
     #[cfg(target_os = "linux")]
     let height = if shortcuts == Shortcuts::Command { height + 70. } else { height };
     #[cfg(target_os = "macos")]
@@ -250,7 +277,7 @@ pub fn run() {
         let bounds = Bounds::centered(None, size(px(WIDTH), px(height)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
-            titlebar: Some(gpui::TitlebarOptions { title: Some("Enquadre".into()), ..Default::default() }),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("Blink".into()), ..Default::default() }),
             is_resizable: false,
             is_minimizable: !cfg!(target_os = "macos") || crate::settings::load().dock_icon,
             ..Default::default()
@@ -264,6 +291,10 @@ pub fn run() {
                 shortcuts,
                 shortcut: cx.new(CaptureShortcut::new),
                 login: start_at_login(),
+                #[cfg(windows)]
+                takeover: settings::load().takeover,
+                #[cfg(windows)]
+                takeover_flips: 0,
                 flips: 0,
                 #[cfg(target_os = "linux")]
                 copied: false,

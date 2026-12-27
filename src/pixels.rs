@@ -662,6 +662,38 @@ pub fn copy(owner: HWND, image: &RgbaImage) -> bool {
     }
 }
 
+/// Puts files on the clipboard, as Explorer's Copy does.
+pub fn copy_files(owner: HWND, paths: &[std::path::PathBuf]) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    const CF_HDROP: u32 = 15;
+    // DROPFILES: the offset of the names, an unused point and flag, then 1 for UTF-16 names.
+    let mut bytes: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
+    for path in paths {
+        bytes.extend(path.as_os_str().encode_wide().chain([0]).flat_map(u16::to_le_bytes));
+    }
+    bytes.extend([0, 0]);
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+        if memory.is_null() {
+            return false;
+        }
+        let dest = GlobalLock(memory).cast::<u8>();
+        let mut copied = false;
+        if !dest.is_null() {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len());
+            GlobalUnlock(memory);
+            if OpenClipboard(owner) != 0 {
+                copied = EmptyClipboard() != 0 && !SetClipboardData(CF_HDROP, memory).is_null();
+                CloseClipboard();
+            }
+        }
+        if !copied {
+            windows_sys::Win32::Foundation::GlobalFree(memory);
+        }
+        copied
+    }
+}
+
 /// The clipboard's bitmap, if it holds one. Windows synthesizes CF_DIB from other bitmap formats,
 /// so this covers screenshots copied from most apps.
 pub fn paste(owner: HWND) -> Option<RgbaImage> {
@@ -810,6 +842,50 @@ fn draw_cursor(dc: HDC, x: i32, y: i32) {
         if !icon.hbmColor.is_null() {
             DeleteObject(icon.hbmColor);
         }
+    }
+}
+
+/// Rewrites the picture or files on the clipboard with `text` beside them, or without any text.
+/// Kept out of Windows' clipboard history, which has the screenshot already.
+pub fn set_text_beside(owner: HWND, text: Option<&str>) -> bool {
+    const CF_HDROP: u32 = 15;
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(owner) == 0 {
+            return false;
+        }
+        let read = |format: u32| {
+            let handle = GetClipboardData(format);
+            let data = if handle.is_null() { null_mut() } else { GlobalLock(handle).cast::<u8>() };
+            (!data.is_null()).then(|| {
+                let bytes = std::slice::from_raw_parts(data, GlobalSize(handle)).to_vec();
+                GlobalUnlock(handle);
+                (format, bytes)
+            })
+        };
+        let png = RegisterClipboardFormatW(windows_sys::w!("PNG"));
+        let mut all: Vec<_> = [CF_HDROP, CF_DIB, png].into_iter().filter(|&f| IsClipboardFormatAvailable(f) != 0).filter_map(read).collect();
+        let ok = !all.is_empty() && EmptyClipboard() != 0;
+        if ok {
+            if let Some(text) = text {
+                all.push((CF_UNICODETEXT, text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()));
+            }
+            all.push((RegisterClipboardFormatW(windows_sys::w!("CanIncludeInClipboardHistory")), vec![0; 4]));
+            for (format, bytes) in all {
+                let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+                let dest = if memory.is_null() { null_mut() } else { GlobalLock(memory).cast::<u8>() };
+                if dest.is_null() {
+                    continue;
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len());
+                GlobalUnlock(memory);
+                if SetClipboardData(format, memory).is_null() {
+                    windows_sys::Win32::Foundation::GlobalFree(memory);
+                }
+            }
+        }
+        CloseClipboard();
+        ok
     }
 }
 

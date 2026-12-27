@@ -275,7 +275,7 @@ fn init_propagates_debug_log_to_child_processes() {
         .unwrap();
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("Enquadre debug log:"),
+        String::from_utf8_lossy(&output.stderr).contains("Blink debug log:"),
         "expected CLI banner on parent stderr"
     );
 

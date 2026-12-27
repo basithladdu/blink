@@ -27,6 +27,8 @@ mod ui;
 mod update;
 mod welcome;
 #[cfg(windows)]
+mod gallery;
+#[cfg(windows)]
 mod pixels;
 #[cfg(target_os = "linux")]
 #[path = "x11-overlay.rs"]
@@ -170,12 +172,14 @@ fn main() {
         Some(arg) if arg == "--capture-editor" => ("editor", Some(win::Launch::Stdin { reusable: true })),
         Some(arg) if arg == "--settings" => ("settings", None),
         Some(arg) if arg == "--welcome" => ("welcome", None),
+        Some(arg) if arg == "--gallery" => ("gallery", None),
         Some(path) => ("file", Some(win::Launch::File(path.into()))),
     };
     let _debug = debug::init(cli_debug, role);
     match launch {
         Some(launch) => win::run(launch),
         None if role == "settings" => settings_ui::run(),
+        None if role == "gallery" => gallery::run(),
         None => welcome::run(),
     }
     sound::flush();
@@ -206,7 +210,7 @@ fn main() {
                 Some(path) => ("file", Action::Unix(unix::Launch::File(path.into()))),
                 None => ("tray", Action::Unix(unix::Launch::Tray)),
             },
-            Some("--version") => return println!("Enquadre {}", env!("CARGO_PKG_VERSION")),
+            Some("--version") => return println!("Blink {}", env!("CARGO_PKG_VERSION")),
             Some("--capture") => (
                 "capture",
                 Action::Unix(unix::Launch::Capture(match args.next().as_ref().and_then(|a| a.to_str()) {

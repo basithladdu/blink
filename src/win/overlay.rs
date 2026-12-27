@@ -2,9 +2,18 @@
 //! logic lives in `crate::selector`; this draws it with GDI and routes Win32 input to it.
 
 use super::*;
+use chrome::Tool;
+use std::sync::Arc;
 
 /// Selection outline and snap highlight: the editor's burgundy accent (#e07a95).
 pub(super) const ACCENT: [u8; 3] = [0xe0, 0x7a, 0x95];
+
+/// One selection: its rectangle, and for Freehand the line drawn, else empty.
+#[derive(Clone)]
+struct Area {
+    rect: RECT,
+    line: Vec<Point>,
+}
 
 pub(super) struct Overlay {
     pub(super) desktop: RECT,
@@ -20,6 +29,24 @@ pub(super) struct Overlay {
     pub(super) quick: settings::QuickActions,
     pub(super) paint_stats: crate::debug::FrameStats,
     focus_prompt: Option<(Point, chrome::Sprite)>,
+    /// Selections already added to this multi-screenshot, and what to do next.
+    shots: Vec<Area>,
+    /// The kinds of screenshot along the top: which, where, and the one in use.
+    tools: Vec<Tool>,
+    tools_at: Point,
+    tools_scale: f32,
+    tools_art: Arc<chrome::Sprite>,
+    tool_hot: Option<usize>,
+    tool_pressed: Option<usize>,
+    mode: Tool,
+    /// Each selection is added and the screen stays open, until Enter.
+    several: bool,
+    /// The line drawn with Freehand, and whether it is being drawn now.
+    line: Vec<Point>,
+    drawing: bool,
+    /// Snapping and the magnifier as saved: Freehand turns both off for itself.
+    saved: (bool, bool),
+    hint: Option<(Point, chrome::Sprite)>,
 }
 
 /// Size-optimized builds do not vectorize this full-screen loop. SSE2 is baseline on x64.
@@ -119,17 +146,130 @@ impl Overlay {
             quick: settings::QuickActions::default(),
             paint_stats: crate::debug::FrameStats::new("win.paint"),
             focus_prompt: None,
+            shots: Vec::new(),
+            hint: None,
+            tools: Vec::new(),
+            tools_at: Point(0, 0),
+            tools_scale: 1.,
+            tools_art: chrome::tools(1., &[Tool::Area], &[], None),
+            tool_hot: None,
+            tool_pressed: None,
+            mode: Tool::Area,
+            several: false,
+            line: Vec::new(),
+            drawing: false,
+            saved: (saved.snap, saved.magnifier),
         })
+    }
+
+    /// Puts the strip of tools at the top of the monitor the pointer is on.
+    fn place_tools(&mut self, at: Point) {
+        let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
+        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Long, Tool::Words, Tool::Several, Tool::Delay]
+            .into_iter()
+            .filter(|tool| match tool {
+                Tool::All => screens > 1,
+                Tool::Again => self.sel.has_last(),
+                _ => true,
+            })
+            .collect();
+        let work = monitor_work_area(self.screen_at(at)).unwrap_or(self.desktop);
+        self.tools_scale = self.scale_at(at);
+        self.draw_tools();
+        let x = work.left - self.desktop.left + ((work.right - work.left - self.tools_art.width as i32) / 2).max(0);
+        self.tools_at = Point(x, work.top - self.desktop.top + (20. * self.tools_scale).round() as i32);
+    }
+
+    /// Switches the kind of screenshot, with what it needs on or off and its hint.
+    fn set_mode(&mut self, mode: Tool) {
+        self.mode = mode;
+        self.line.clear();
+        let free = mode == Tool::Free;
+        self.sel.snap = !free && (self.saved.0 || mode == Tool::Long);
+        self.sel.loupe = !free && self.saved.1;
+        self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Words);
+        self.hint = None;
+        if mode == Tool::Long {
+            self.several = false;
+            self.set_hint(chrome::long_hint);
+        } else if mode == Tool::Words {
+            self.several = false;
+            self.set_hint(chrome::words_hint);
+        } else if self.several {
+            self.set_hint(chrome::several_hint);
+        }
+        self.draw_tools();
+    }
+
+    fn draw_tools(&mut self) {
+        let on: &[Tool] = if self.several { &[self.mode, Tool::Several] } else { &[self.mode] };
+        self.tools_art = chrome::tools(self.tools_scale, &self.tools, on, self.tool_hot);
+    }
+
+    fn tools_shown(&self) -> bool {
+        !self.sel.selected && !self.sel.dragging && !self.drawing
+    }
+
+    fn tools_rect(&self) -> RECT {
+        rect(self.tools_at.0, self.tools_at.1, self.tools_art.width as i32, self.tools_art.height as i32)
+    }
+
+    /// The tool under `p`, while the strip shows.
+    pub(super) fn tool_at(&self, p: Point) -> Option<usize> {
+        if !self.tools_shown() {
+            return None;
+        }
+        chrome::tool_at(self.tools_scale, &self.tools, (p.0 - self.tools_at.0, p.1 - self.tools_at.1))
+    }
+
+    /// Shows `art` centred under the strip.
+    fn set_hint(&mut self, art: impl Fn(f32) -> chrome::Sprite) {
+        let hint = art(self.tools_scale);
+        let strip = self.tools_rect();
+        let x = ((strip.left + strip.right - hint.width as i32) / 2).max(0);
+        self.hint = Some((Point(x, strip.bottom + (10. * self.tools_scale).round() as i32), hint));
+    }
+
+    /// The current selection, with the drawn line moved along if the selection was.
+    fn area(&self) -> Area {
+        let rect = self.selection();
+        let line = match bounds(&self.line) {
+            Some(b) if self.mode == Tool::Free && b.right - b.left == rect.right - rect.left && b.bottom - b.top == rect.bottom - rect.top => {
+                let (dx, dy) = (rect.left - b.left, rect.top - b.top);
+                self.line.iter().map(|p| Point(p.0 + dx, p.1 + dy)).collect()
+            }
+            _ => Vec::new(),
+        };
+        Area { rect, line }
     }
 
     pub(super) fn draw_scene(&mut self, area: RECT) {
         let live = self.sel.live().map(from_rect);
         self.draw_background(area, live);
+        for (i, area) in self.shots.iter().enumerate() {
+            let shot = area.rect;
+            if area.line.is_empty() {
+                outline_shot(self.frame.dc, self, shot);
+            } else {
+                draw_line(self.frame.dc, self, &area.line, true);
+            }
+            let number = chrome::badge(self.scale_at(Point(shot.left, shot.top)), &(i + 1).to_string());
+            pixels::blend(self.frame.dc, shot.left + 6, shot.top + 6, &number);
+        }
         if let Some(live) = live {
             paint_selection(self.frame.dc, self, live);
         }
         if !self.sel.selected && self.sel.loupe {
             paint_loupe(self.frame.dc, self);
+        }
+        if self.drawing {
+            draw_line(self.frame.dc, self, &self.line, false);
+        }
+        if self.tools_shown() {
+            pixels::blend(self.frame.dc, self.tools_at.0, self.tools_at.1, &self.tools_art);
+            if let Some((at, hint)) = &self.hint {
+                pixels::blend(self.frame.dc, at.0, at.1, hint);
+            }
         }
         if let Some((at, prompt)) = &self.focus_prompt {
             pixels::blend(self.frame.dc, at.0, at.1, prompt);
@@ -144,6 +284,15 @@ impl Overlay {
             unsafe { IntersectRect(&mut clear, &area, &live) };
         }
         paint_background(&self.original, self.frame.pixels_mut(), stride, area, clear);
+        for shot in &self.shots {
+            let mut lit = RECT::default();
+            if unsafe { IntersectRect(&mut lit, &area, &shot.rect) } != 0 {
+                for y in lit.top as usize..lit.bottom as usize {
+                    let row = y * stride + lit.left as usize * 4..y * stride + lit.right as usize * 4;
+                    self.frame.pixels_mut()[row.clone()].copy_from_slice(&self.original[row]);
+                }
+            }
+        }
     }
 
     /// The display scale of the monitor under `p` (overlay coordinates). The capture screen
@@ -190,8 +339,12 @@ impl Overlay {
     }
 
     pub(super) fn crop(&self) -> RgbaImage {
+        self.crop_of(&self.area())
+    }
+
+    fn crop_of(&self, area: &Area) -> RgbaImage {
+        let r = area.rect;
         let span = crate::debug::span("win.crop");
-        let r = self.selection();
         let stride = self.width() as usize * 4;
         let width = (r.right - r.left) as u32;
         let height = (r.bottom - r.top) as u32;
@@ -201,7 +354,8 @@ impl Overlay {
             let row = &self.original[start..start + width as usize * 4];
             pixels.extend(row.as_chunks::<4>().0.iter().map(|&[b, g, r, _]| [r, g, b, 255]));
         }
-        let image = RgbaImage::from_raw(width, height, pixels.into_flattened()).unwrap();
+        let mut image = RgbaImage::from_raw(width, height, pixels.into_flattened()).unwrap();
+        cut_out(&mut image, &area.line, (r.left, r.top));
         span.finish_with(|| format!("{width}x{height}"));
         image
     }
@@ -243,6 +397,80 @@ impl Overlay {
     }
 }
 
+/// The rectangle around `line`.
+fn bounds(line: &[Point]) -> Option<RECT> {
+    let first = line.first()?;
+    Some(line.iter().fold(RECT { left: first.0, top: first.1, right: first.0, bottom: first.1 }, |r, p| RECT {
+        left: r.left.min(p.0),
+        top: r.top.min(p.1),
+        right: r.right.max(p.0),
+        bottom: r.bottom.max(p.1),
+    }))
+}
+
+/// Clears everything outside the closed `line`. White under the transparency, for the apps that
+/// ignore it.
+fn cut_out(image: &mut RgbaImage, line: &[Point], origin: (i32, i32)) {
+    if line.len() < 3 {
+        return;
+    }
+    let width = image.width() as usize;
+    for (y, row) in image.chunks_exact_mut(width * 4).enumerate() {
+        let level = (y as i32 + origin.1) as f32 + 0.5;
+        // Where the line crosses this row, and in which direction.
+        let mut crossings: Vec<(f32, i32)> = (0..line.len())
+            .filter_map(|i| {
+                let (a, b) = (line[i], line[(i + 1) % line.len()]);
+                let (ay, by) = (a.1 as f32, b.1 as f32);
+                if (ay <= level) == (by <= level) {
+                    return None;
+                }
+                let x = a.0 as f32 + (level - ay) / (by - ay) * (b.0 - a.0) as f32;
+                Some((x - origin.0 as f32, if by > ay { 1 } else { -1 }))
+            })
+            .collect();
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut next, mut inside) = (0, 0);
+        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+            while next < crossings.len() && crossings[next].0 <= x as f32 + 0.5 {
+                inside += crossings[next].1;
+                next += 1;
+            }
+            if inside == 0 {
+                pixel.copy_from_slice(&[255, 255, 255, 0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn freehand_keeps_only_what_is_inside_the_line() {
+    let mut image = RgbaImage::from_pixel(10, 10, image::Rgba([1, 2, 3, 255]));
+    // A triangle with its corner at the bottom left, drawn at (100, 200) on the screen.
+    cut_out(&mut image, &[Point(100, 200), Point(110, 210), Point(100, 210)], (100, 200));
+    assert_eq!(image.get_pixel(1, 8).0, [1, 2, 3, 255]);
+    assert_eq!(image.get_pixel(8, 1).0, [255, 255, 255, 0]);
+    // A loop drawn over itself has no hole.
+    let square = [Point(0, 0), Point(10, 0), Point(10, 10), Point(0, 10)];
+    let mut image = RgbaImage::from_pixel(10, 10, image::Rgba([1, 2, 3, 255]));
+    cut_out(&mut image, &[square, square].concat(), (0, 0));
+    assert!(image.pixels().all(|p| p.0[3] == 255));
+}
+
+/// The line drawn with Freehand; `closed` joins its ends.
+fn draw_line(dc: HDC, overlay: &Overlay, line: &[Point], closed: bool) {
+    let Some(&first) = line.first() else { return };
+    let points: Vec<POINT> = line.iter().copied().chain(closed.then_some(first)).map(|p| POINT { x: p.0, y: p.1 }).collect();
+    let width = (2. * overlay.scale_at(first)).round() as i32;
+    unsafe {
+        let pen = CreatePen(PS_SOLID, width, color(ACCENT));
+        let old = SelectObject(dc, pen);
+        Polyline(dc, points.as_ptr(), points.len() as i32);
+        SelectObject(dc, old);
+        DeleteObject(pen);
+    }
+}
+
 pub(super) fn to_rect(r: RECT) -> Rect {
     [r.left, r.top, r.right, r.bottom]
 }
@@ -262,7 +490,7 @@ pub(super) fn prepare_overlay_window() {
     let hwnd = unsafe {
         window(
             OVERLAY,
-            w!("Enquadre selection"),
+            w!("Blink selection"),
             WS_POPUP,
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
             rect(0, 0, 1, 1),
@@ -302,7 +530,7 @@ fn begin_countdown(quick: settings::QuickActions, seconds: u8) {
     let window = unsafe {
         window(
             COUNTDOWN,
-            w!("Enquadre countdown"),
+            w!("Blink countdown"),
             WS_POPUP,
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
             rect(0, 0, 1, 1),
@@ -364,6 +592,10 @@ pub(super) fn capture(quick: settings::QuickActions) {
     if !idle() {
         return;
     }
+    // The last little picture must not be in the next screenshot.
+    if thumb::hide() | unsay() {
+        unsafe { DwmFlush() };
+    }
     let previous = unsafe { GetForegroundWindow() };
     let cursor = APP.with(|app| app.borrow().capture_settings.cursor);
     let capture_span = crate::debug::span("win.capture_desktop");
@@ -402,7 +634,9 @@ pub(super) fn capture(quick: settings::QuickActions) {
         // Paint its highlight and magnifier on the first frame, even if the mouse stays still.
         let mut pointer = POINT::default();
         unsafe { GetCursorPos(&mut pointer) };
-        overlay.sel.pointer_move((pointer.x - desktop.left, pointer.y - desktop.top), None);
+        let at = Point(pointer.x - desktop.left, pointer.y - desktop.top);
+        overlay.sel.pointer_move((at.0, at.1), None);
+        overlay.place_tools(at);
         overlay.sel.instant = quick.any();
         overlay.quick = quick;
         Some(overlay)
@@ -476,7 +710,7 @@ pub(super) fn capture_activation(hwnd: HWND, active: bool) {
         let scale = overlay.scale_at(at);
         let prompt = chrome::activation_prompt(scale);
         let x = work.left - overlay.desktop.left + ((work.right - work.left - prompt.width as i32) / 2).max(0);
-        let y = work.top - overlay.desktop.top + (24. * scale).round() as i32;
+        let y = overlay.tools_rect().bottom + (10. * scale).round() as i32;
         let dirty = rect(x, y, prompt.width as i32, prompt.height as i32);
         overlay.focus_prompt = Some((Point(x, y), prompt));
         Some(dirty)
@@ -590,6 +824,17 @@ pub(super) fn snap_targets(desktop: RECT) -> Vec<RECT> {
 /// The selection was made under quick copy or save: copy it and/or save it to the save folder
 /// without a dialog, close, and say what happened.
 fn quick_action(hwnd: HWND) {
+    let (mode, several) = APP.with(|app| {
+        app.borrow().overlay.as_ref().map_or((Tool::Area, false), |o| (o.mode, o.several || !o.shots.is_empty()))
+    });
+    match mode {
+        Tool::Long => return long_page(hwnd),
+        Tool::Words => return copy_words(hwnd),
+        _ => {}
+    }
+    if several {
+        return add_shot(hwnd);
+    }
     let Some((image, quick)) = APP.with(|app| {
         let mut app = app.borrow_mut();
         let overlay = app.overlay.as_ref().filter(|overlay| overlay.sel.selected)?;
@@ -605,7 +850,7 @@ fn quick_action(hwnd: HWND) {
     if !copied && saved.is_none() {
         return;
     }
-    close(hwnd, true);
+    let target = close(hwnd, true);
     crate::sound::play(crate::sound::Cue::Done);
     let name = |path: &PathBuf| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match &saved {
@@ -613,10 +858,290 @@ fn quick_action(hwnd: HWND) {
         Some(path) => notify_saved(&format!("Saved {}", name(path)), path),
         None => notify(&format!("Copied {} × {}", image.width(), image.height())),
     }
-    after_capture(image, saved);
+    after_shot(vec![image], saved.into_iter().collect(), copied, target);
+}
+
+/// Closes the capture screen and copies the words in the selection as text.
+fn copy_words(hwnd: HWND) {
+    let taken = APP.with(|app| {
+        let app = app.borrow();
+        app.overlay.as_ref().filter(|overlay| overlay.sel.selected).map(|overlay| (overlay.crop(), app.tray as usize))
+    });
+    let Some((image, tray)) = taken else {
+        return;
+    };
+    crate::sound::play(crate::sound::Cue::Shutter);
+    close(hwnd, true);
+    // Reading takes a moment, so it stays off this thread.
+    run_worker(move || {
+        let message = match crate::ocr::recognize(&image) {
+            Ok(text) if text.is_empty() => "No words found there. Try a bigger box.".to_owned(),
+            Ok(text) if pixels::copy_text_from_worker(&text) => "Copied. Press Ctrl + V to paste the words.".to_owned(),
+            Ok(_) => "Could not copy the words. Try again.".to_owned(),
+            Err(error) => error,
+        };
+        let message = Box::into_raw(Box::new(message));
+        unsafe {
+            // Always shown: nothing else on screen says that it worked.
+            if PostMessageW(tray as HWND, NOTIFY, 1, message as isize) == 0 {
+                drop(Box::from_raw(message));
+            }
+        }
+    });
+}
+
+/// Closes the capture screen and scrolls what is under the selection.
+fn long_page(hwnd: HWND) {
+    let area = APP.with(|app| {
+        let app = app.borrow();
+        let overlay = app.overlay.as_ref()?;
+        let r = overlay.selection();
+        let (x, y) = (overlay.desktop.left, overlay.desktop.top);
+        Some(RECT { left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y })
+    });
+    close(hwnd, true);
+    if let Some(area) = area {
+        if area.right - area.left < 60 || area.bottom - area.top < 60 {
+            return notify_error("That is too small to scroll. Click the page itself.");
+        }
+        long::start(area);
+    }
+}
+
+/// A tool in the strip was clicked.
+fn use_tool(hwnd: HWND, tool: Tool) {
+    match tool {
+        Tool::Delay => {
+            let quick = APP.with(|app| app.borrow().overlay.as_ref().map(|o| o.quick)).unwrap_or_default();
+            close(hwnd, true);
+            return begin_countdown(quick, 3);
+        }
+        Tool::Screen | Tool::All | Tool::Again => {
+            let response = APP.with(|app| {
+                let mut app = app.borrow_mut();
+                let overlay = app.overlay.as_mut()?;
+                overlay.set_mode(Tool::Area);
+                Some(match tool {
+                    Tool::Again => overlay.sel.key(Key::Repeat, Mods::default()),
+                    Tool::All => {
+                        let all = [0, 0, overlay.width() as i32, overlay.height() as i32];
+                        overlay.sel.choose(all)
+                    }
+                    _ => {
+                        let screen = monitor_info(overlay.screen_at(overlay.tools_at)).map_or(overlay.desktop, |info| info.rcMonitor);
+                        let (x, y) = (overlay.desktop.left, overlay.desktop.top);
+                        overlay.sel.choose([screen.left - x, screen.top - y, screen.right - x, screen.bottom - y])
+                    }
+                })
+            });
+            if let Some(response) = response {
+                respond(hwnd, response, Point(0, 0));
+            }
+        }
+        Tool::Several => toggle_several(hwnd),
+        _ => {
+            APP.with(|app| {
+                if let Some(overlay) = app.borrow_mut().overlay.as_mut() {
+                    overlay.set_mode(tool);
+                }
+            });
+            repaint(hwnd);
+        }
+    }
+}
+
+fn toggle_several(hwnd: HWND) {
+    APP.with(|app| {
+        if let Some(overlay) = app.borrow_mut().overlay.as_mut() {
+            overlay.several = !overlay.several;
+            if matches!(overlay.mode, Tool::Long | Tool::Words) {
+                overlay.mode = Tool::Area;
+            }
+            overlay.set_mode(overlay.mode);
+        }
+    });
+    repaint(hwnd);
+}
+
+/// Freehand. True when the event was used.
+fn freehand(hwnd: HWND, phase: u32, p: Point) -> bool {
+    let (used, done, drawing) = APP.with(|app| {
+        let mut app = app.borrow_mut();
+        let Some(o) = app.overlay.as_mut().filter(|o| o.mode == Tool::Free) else { return (false, None, false) };
+        let p = Point(p.0.clamp(0, o.width() as i32), p.1.clamp(0, o.height() as i32));
+        match phase {
+            WM_LBUTTONDOWN if o.button_at(p).is_none() && !o.sel.right_pressed => {
+                o.sel.clear();
+                o.line = vec![p];
+                o.drawing = true;
+                (true, None, true)
+            }
+            WM_MOUSEMOVE if o.drawing => {
+                o.sel.cursor = (p.0, p.1);
+                if o.line.last() != Some(&p) {
+                    o.line.push(p);
+                }
+                (true, None, true)
+            }
+            WM_LBUTTONUP if o.drawing => {
+                o.drawing = false;
+                let drawn = bounds(&o.line).filter(|b| o.line.len() > 2 && b.right - b.left > 4 && b.bottom - b.top > 4);
+                (true, Some(drawn.map(|b| o.sel.choose(to_rect(b)))), false)
+            }
+            WM_RBUTTONDOWN if o.drawing => {
+                o.drawing = false;
+                (false, None, false)
+            }
+            _ => (false, None, false),
+        }
+    });
+    unsafe {
+        if drawing && phase == WM_LBUTTONDOWN {
+            SetCapture(hwnd);
+        }
+        if done.is_some() && GetCapture() == hwnd {
+            ReleaseCapture();
+        }
+    }
+    match done {
+        Some(Some(response)) => respond(hwnd, response, p),
+        _ if used => repaint(hwnd),
+        _ => {}
+    }
+    used
+}
+
+/// Keeps the selection and lets the next one be drawn on the same frozen screen.
+fn add_shot(hwnd: HWND) {
+    crate::sound::play(crate::sound::Cue::Shutter);
+    APP.with(|app| {
+        let mut app = app.borrow_mut();
+        app.editor = None;
+        let Some(overlay) = app.overlay.as_mut().filter(|overlay| overlay.sel.selected) else { return };
+        let shot = overlay.area();
+        overlay.several = true;
+        overlay.set_mode(overlay.mode);
+        overlay.set_hint(chrome::shots_hint);
+        overlay.shots.push(shot);
+        overlay.sel.clear();
+    });
+    repaint(hwnd);
+}
+
+/// Backspace between selections: takes the last added one away.
+fn drop_shot(hwnd: HWND) {
+    APP.with(|app| {
+        if let Some(overlay) = app.borrow_mut().overlay.as_mut() {
+            overlay.shots.pop();
+            if overlay.shots.is_empty() {
+                overlay.set_hint(chrome::several_hint);
+            }
+        }
+    });
+    repaint(hwnd);
+}
+
+/// True between two selections of a multi-screenshot.
+fn between_shots() -> bool {
+    APP.with(|app| {
+        app.borrow().overlay.as_ref().is_some_and(|o| !o.shots.is_empty() && !o.sel.selected && !o.sel.dragging)
+    })
+}
+
+/// Copy, Save or Edit on every added selection, and the current one. Copy puts the pictures on
+/// the clipboard as files, so one paste brings them all; Edit puts them in one tall picture.
+fn shots_action(hwnd: HWND, action: Action) {
+    let Some((images, anchor, previous)) = APP.with(|app| {
+        let app = app.borrow();
+        let overlay = app.overlay.as_ref()?;
+        let current = overlay.sel.selected.then(|| overlay.area());
+        let images: Vec<_> = overlay.shots.iter().chain(&current).map(|area| overlay.crop_of(area)).collect();
+        Some((images, overlay.screen_at(overlay.selection_end()), app.previous))
+    }) else {
+        return;
+    };
+    crate::sound::play(crate::sound::Cue::Shutter);
+    if action == Action::Edit {
+        let handoff = Handoff {
+            image: stack(&images),
+            name: crate::protocol::CAPTURE.to_owned(),
+            anchor: (anchor.x, anchor.y),
+            previous: previous as isize,
+        };
+        if show_capture_editor(Some(handoff)) {
+            close(hwnd, false);
+        } else {
+            alert(hwnd, "Could not open the editor.");
+        }
+        return;
+    }
+    if let [image] = &images[..]
+        && action == Action::Copy
+    {
+        // One picture is copied as a picture, as always.
+        if copy(hwnd, image) {
+            let target = close(hwnd, true);
+            crate::sound::play(crate::sound::Cue::Done);
+            after_shot(images, Vec::new(), true, target);
+        }
+        return;
+    }
+    let saved = settings::load();
+    let folder = match action {
+        Action::Copy if saved.keep => settings::gallery_folder(),
+        Action::Copy => spare_folder(),
+        _ => saved.save_folder(),
+    };
+    let mut paths = Vec::new();
+    for image in &images {
+        match save_in(folder.clone(), image, Format::Png) {
+            Ok(path) => paths.push(path),
+            Err(message) => return alert(hwnd, &message),
+        }
+    }
+    if action == Action::Copy && !pixels::copy_files(hwnd, &paths) {
+        return alert(hwnd, "Could not copy the pictures. Close any app using the clipboard and try again.");
+    }
+    let target = close(hwnd, true);
+    crate::sound::play(crate::sound::Cue::Done);
+    let done = if action == Action::Copy { "Copied" } else { "Saved" };
+    notify_saved(&format!("{done} {} screenshots", paths.len()), &paths[0]);
+    after_shot(images, paths, action == Action::Copy, target);
+}
+
+/// The pictures one under another, left-aligned on white with a small gap.
+pub(super) fn stack(images: &[RgbaImage]) -> RgbaImage {
+    const GAP: u32 = 12;
+    let width = images.iter().map(|i| i.width()).max().unwrap_or(1);
+    let height = images.iter().map(|i| i.height() + GAP).sum::<u32>().saturating_sub(GAP).max(1);
+    let mut all = RgbaImage::from_pixel(width, height, image::Rgba([255; 4]));
+    let mut y = 0;
+    for image in images {
+        image::imageops::replace(&mut all, image, 0, i64::from(y));
+        y += image.height() + GAP;
+    }
+    all
+}
+
+#[test]
+fn stacks_pictures_top_to_bottom() {
+    let all = stack(&[
+        RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255])),
+        RgbaImage::from_pixel(5, 4, image::Rgba([4, 5, 6, 255])),
+    ]);
+    assert_eq!(all.dimensions(), (5, 18));
+    assert_eq!(all.get_pixel(0, 0).0, [1, 2, 3, 255]);
+    assert_eq!(all.get_pixel(4, 0).0, [255; 4]);
+    assert_eq!(all.get_pixel(4, 14).0, [4, 5, 6, 255]);
 }
 
 pub(super) fn selection_action(hwnd: HWND, action: Action) {
+    if action == Action::Add {
+        return add_shot(hwnd);
+    }
+    if APP.with(|app| app.borrow().overlay.as_ref().is_some_and(|o| !o.shots.is_empty())) {
+        return shots_action(hwnd, action);
+    }
     let selected = APP.with(|app| {
         let mut app = app.borrow_mut();
         let Some(overlay) = app.overlay.as_ref().filter(|overlay| overlay.sel.selected) else {
@@ -660,23 +1185,20 @@ pub(super) fn selection_action(hwnd: HWND, action: Action) {
             })
         };
         if let Some((message, saved)) = done {
-            close(hwnd, true);
+            let target = close(hwnd, true);
             crate::sound::play(crate::sound::Cue::Done);
             match &saved {
                 Some(path) => notify_saved(&message, path),
                 None => notify(&message),
             }
-            after_capture(image, saved);
+            after_shot(vec![image], saved.into_iter().collect(), action == Action::Copy, target);
         }
     }
 }
 
-fn paint_selection(dc: HDC, overlay: &Overlay, live: RECT) {
-    let width = overlay.width();
-    // Sized for the monitor holding the area's top-left corner, where the badge goes.
-    let scale = overlay.scale_at(Point(live.left, live.top));
-    // Outline just outside the area, so it never covers captured pixels.
-    let line = (scale.round() as i32).max(1);
+/// A one-pixel (scaled) accent line just outside `live`, so it never covers captured pixels.
+fn outline_shot(dc: HDC, overlay: &Overlay, live: RECT) {
+    let line = (overlay.scale_at(Point(live.left, live.top)).round() as i32).max(1);
     for (l, t, r, b) in [
         (live.left - line, live.top - line, live.right + line, live.top),
         (live.left - line, live.bottom, live.right + line, live.bottom + line),
@@ -684,6 +1206,19 @@ fn paint_selection(dc: HDC, overlay: &Overlay, live: RECT) {
         (live.right, live.top, live.right + line, live.bottom),
     ] {
         fill(dc, RECT { left: l, top: t, right: r, bottom: b }, ACCENT);
+    }
+}
+
+fn paint_selection(dc: HDC, overlay: &Overlay, live: RECT) {
+    let width = overlay.width();
+    // Sized for the monitor holding the area's top-left corner, where the badge goes.
+    let scale = overlay.scale_at(Point(live.left, live.top));
+    let line = (scale.round() as i32).max(1);
+    let line_drawn = if overlay.sel.selected { overlay.area().line } else { Vec::new() };
+    if line_drawn.is_empty() {
+        outline_shot(dc, overlay, live);
+    } else {
+        draw_line(dc, overlay, &line_drawn, true);
     }
     let size = chrome::badge(
         scale,
@@ -785,12 +1320,60 @@ pub(super) fn paint_loupe(dc: HDC, overlay: &Overlay) {
     pixels::blend(dc, r.left, r.top + size + (4. * scale).round() as i32, &label);
 }
 
+/// The pointer on the tool strip. True when the event was used.
+fn over_tools(hwnd: HWND, phase: u32, p: Point) -> bool {
+    let mut chosen = None;
+    let used = APP.with(|app| {
+        let mut app = app.borrow_mut();
+        let Some(o) = app.overlay.as_mut() else { return false };
+        let on = o.tool_at(p);
+        let inside = o.tools_shown() && contains(o.tools_rect(), p);
+        let pressed = o.tool_pressed;
+        match phase {
+            WM_LBUTTONDOWN if inside => o.tool_pressed = on,
+            WM_LBUTTONUP if pressed.is_some() => {
+                o.tool_pressed = None;
+                if on == pressed {
+                    chosen = on.map(|i| o.tools[i]);
+                }
+            }
+            WM_MOUSEMOVE if o.tool_hot != on || (inside && o.sel.cursor.0 >= 0) => {
+                o.tool_hot = on;
+                if inside {
+                    o.sel.leave();
+                }
+                o.draw_tools();
+                repaint(hwnd);
+            }
+            _ => {}
+        }
+        inside || pressed.is_some()
+    });
+    if let Some(tool) = chosen {
+        use_tool(hwnd, tool);
+    }
+    used && !matches!(phase, WM_RBUTTONDOWN | WM_RBUTTONUP)
+}
+
 pub(super) fn pointer(hwnd: HWND, phase: u32, p: Point) {
     let button_down = matches!(phase, WM_LBUTTONDOWN | WM_RBUTTONDOWN);
     // Windows can activate this thread before granting foreground ownership, with no
     // second activation message when the user clicks. Confirm ownership on that input.
     if button_down && unsafe { GetForegroundWindow() == hwnd } {
         capture_activation(hwnd, true);
+    }
+    if phase == WM_LBUTTONDOWN && between_shots() {
+        let on_hint = APP.with(|app| {
+            app.borrow().overlay.as_ref().and_then(|o| o.hint.as_ref()).is_some_and(|(at, hint)| {
+                contains(rect(at.0, at.1, hint.width as i32, hint.height as i32), p)
+            })
+        });
+        if on_hint {
+            return shots_action(hwnd, Action::Copy);
+        }
+    }
+    if over_tools(hwnd, phase, p) || freehand(hwnd, phase, p) {
+        return;
     }
     let event = APP.with(|app| {
         let mut app = app.borrow_mut();
@@ -841,7 +1424,10 @@ pub(super) fn respond(hwnd: HWND, response: Response, before: Point) {
                 let mut app = app.borrow_mut();
                 let App { overlay, editor, parked_editor, previous, .. } = &mut *app;
                 let Some(overlay) = overlay.as_mut() else { return };
-                if !overlay.sel.instant && (overlay.sel.dragging || overlay.sel.selected) {
+                // The editor is a whole second process, so on a slow PC it starts only once the
+                // pointer or keyboard is on Edit, not with every screenshot.
+                let edit = Action::ALL.iter().position(|a| *a == Action::Edit);
+                if overlay.sel.selected && overlay.shots.is_empty() && (overlay.sel.hot == edit || overlay.sel.focus == edit) {
                     editor.get_or_insert_with(|| PreparedEditor::for_capture(parked_editor));
                 }
                 if overlay.sel.selected {
@@ -894,7 +1480,39 @@ pub(super) fn respond(hwnd: HWND, response: Response, before: Point) {
 /// A key pressed on the capture screen, mapped to the selector's keys.
 pub(super) fn overlay_key(hwnd: HWND, key: u32) {
     let ctrl_only = || held(VK_CONTROL) && !held(VK_SHIFT) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN);
+    if between_shots() {
+        match key as u16 {
+            VK_RETURN => return shots_action(hwnd, Action::Copy),
+            VK_C if ctrl_only() => return shots_action(hwnd, Action::Copy),
+            VK_S if ctrl_only() => return shots_action(hwnd, Action::Save),
+            VK_E if ctrl_only() => return shots_action(hwnd, Action::Edit),
+            VK_BACK => return drop_shot(hwnd),
+            _ => {}
+        }
+    }
+    let plain = || !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN);
+    // F: the whole screen under the pointer.
+    if key as u16 == VK_F && plain() {
+        let chosen = APP.with(|app| {
+            let mut app = app.borrow_mut();
+            let overlay = app.overlay.as_mut()?;
+            let at = Point(overlay.sel.cursor.0, overlay.sel.cursor.1);
+            let screen = monitor_info(overlay.screen_at(at))?.rcMonitor;
+            let (x, y) = (overlay.desktop.left, overlay.desktop.top);
+            Some((overlay.sel.choose([screen.left - x, screen.top - y, screen.right - x, screen.bottom - y]), at))
+        });
+        if let Some((response, at)) = chosen {
+            respond(hwnd, response, at);
+        }
+        return;
+    }
     let key = match key as u16 {
+        VK_A if plain() => {
+            if APP.with(|app| app.borrow().overlay.as_ref().is_some_and(|o| !o.sel.selected && !o.sel.dragging && !o.drawing)) {
+                return toggle_several(hwnd);
+            }
+            Key::Action(Action::Add)
+        }
         VK_ESCAPE => Key::Escape,
         VK_RETURN => Key::Enter,
         VK_C if ctrl_only() => Key::Action(Action::Copy),
@@ -923,6 +1541,11 @@ pub(super) fn overlay_key(hwnd: HWND, key: u32) {
     if let Some((response, before)) = event {
         if response == Response::Redraw && matches!(key, Key::Magnifier | Key::Snap) {
             refresh_capture_settings();
+            APP.with(|app| {
+                if let Some(overlay) = app.borrow_mut().overlay.as_mut().filter(|o| o.mode != Tool::Free) {
+                    overlay.saved = (overlay.sel.snap, overlay.sel.loupe);
+                }
+            });
         }
         respond(hwnd, response, before);
     }

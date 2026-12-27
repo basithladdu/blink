@@ -4,6 +4,7 @@ use super::*;
 
 /// Timer id for delayed capture on the tray window.
 pub(super) const DELAY_TIMER: usize = 7;
+pub(super) const SAY_TIMER: usize = 71;
 /// Start with Windows: a value under the current user's Run key (no admin rights needed) that
 /// launches this exe. It counts as on only when it points at this copy, so moving the portable
 /// exe shows it off until it is turned on again from the new place.
@@ -25,7 +26,7 @@ pub(crate) fn starts_with_windows() -> bool {
         RegGetValueW(
             HKEY_CURRENT_USER,
             RUN_KEY,
-            w!("Enquadre"),
+            w!("Blink"),
             RRF_RT_REG_SZ,
             null_mut(),
             value.as_mut_ptr().cast(),
@@ -46,13 +47,13 @@ pub(super) fn toggle_startup() {
     use windows_sys::Win32::System::Registry::*;
     let result = unsafe {
         if starts_with_windows() {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Enquadre"))
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Blink"))
         } else {
             match startup_command() {
                 Some(command) => RegSetKeyValueW(
                     HKEY_CURRENT_USER,
                     RUN_KEY,
-                    w!("Enquadre"),
+                    w!("Blink"),
                     REG_SZ,
                     command.as_ptr().cast(),
                     (command.len() * 2) as u32,
@@ -87,7 +88,7 @@ pub(super) fn tray_icon(hwnd: HWND, message: u32) -> bool {
         hIcon: APP.with(|app| app.borrow().icon),
         ..Default::default()
     };
-    let tip = text16("Enquadre");
+    let tip = text16("Blink");
     icon.szTip[..tip.len()].copy_from_slice(&tip);
     unsafe { Shell_NotifyIconW(message, &icon) != 0 }
 }
@@ -169,9 +170,46 @@ pub(super) fn notify_saved(message: &str, path: &std::path::Path) {
     }
 }
 
-/// A tray notification for an error or shortcut conflict; always shown even when tray
-/// notifications are off, so failures are never lost silently.
+thread_local! {
+    static SAID: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
+}
+
+/// Shows one of Blink's own messages at the top of the screen for a few seconds. False when it
+/// is not one of them.
+fn say(message: &str) -> bool {
+    unsafe {
+        let mut at = POINT::default();
+        GetCursorPos(&mut at);
+        let Some(art) = chrome::say(dip_at(at, 1000) as f32 / 1000., message) else { return false };
+        let Some(screen) = monitor_info(at).map(|info| info.rcMonitor) else { return false };
+        unsay();
+        let note = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            w!("STATIC"), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null(),
+        );
+        if note.is_null() {
+            return false;
+        }
+        pixels::show_layered(note, (screen.left + screen.right - art.width as i32) / 2, screen.top + 24, &art);
+        ShowWindow(note, SW_SHOWNOACTIVATE);
+        SAID.set(note);
+        SetTimer(APP.with(|app| app.borrow().tray), SAY_TIMER, 3500, None);
+        true
+    }
+}
+
+/// Takes the message off the screen. True when there was one.
+pub(super) fn unsay() -> bool {
+    let note = SAID.replace(null_mut());
+    !note.is_null() && unsafe { DestroyWindow(note) } != 0
+}
+
+/// An error, shortcut conflict or answer that must not be lost: on the screen when it is one of
+/// Blink's own messages, otherwise from the tray, even when tray notifications are off.
 pub(super) fn notify_error(message: &str) {
+    if say(message) {
+        return;
+    }
     if show_notification(message) {
         APP.with(|app| {
             let mut app = app.borrow_mut();
@@ -219,7 +257,7 @@ pub(super) fn start_update_install(release: crate::update::Release, reply_id: Op
         }
     });
     let Some(tray_addr) = tray else { return false };
-    if show_notification(&format!("Updating to Enquadre v{}...", release.version)) {
+    if show_notification(&format!("Updating to Blink v{}...", release.version)) {
         APP.with(|app| {
             let mut app = app.borrow_mut();
             app.notified = None;
@@ -242,7 +280,7 @@ pub(super) fn start_update_install(release: crate::update::Release, reply_id: Op
         if !posted && let Some(id) = reply_id.as_deref() {
             crate::update::write_win_update_reply(
                 id,
-                Err("The Enquadre tray closed before finishing the update."),
+                Err("The Blink tray closed before finishing the update."),
             );
         }
     });
@@ -315,7 +353,7 @@ pub(super) fn drain_update_installs() {
                     crate::update::write_win_update_reply(id, Err(&error));
                 }
                 notify_update(
-                    &format!("Could not update Enquadre: {error} Click to open the release page."),
+                    &format!("Could not update Blink: {error} Click to open the release page."),
                     NotificationTarget::Url(release.url),
                 );
             }
@@ -361,18 +399,18 @@ fn handle_update_result(
             APP.with(|app| app.borrow_mut().available_update = Some(release.clone()));
             if release.can_install() {
                 notify_update(
-                    &format!("Enquadre v{} is available. Click to update.", release.version),
+                    &format!("Blink v{} is available. Click to update.", release.version),
                     NotificationTarget::Update(release),
                 );
             } else {
                 notify_update(
-                    &format!("Enquadre v{} is available. Click to open the download page.", release.version),
+                    &format!("Blink v{} is available. Click to open the download page.", release.version),
                     NotificationTarget::Url(release.url),
                 );
             }
         }
         Ok(crate::update::CheckResult::UpToDate) if manual => {
-            if show_notification(&format!("Enquadre {} is up to date.", env!("CARGO_PKG_VERSION"))) {
+            if show_notification(&format!("Blink {} is up to date.", env!("CARGO_PKG_VERSION"))) {
                 APP.with(|app| {
                     let mut app = app.borrow_mut();
                     app.notified = None;
@@ -399,7 +437,7 @@ fn show_notification(message: &str) -> bool {
     let text = text16(message);
     let len = text.len().min(icon.szInfo.len());
     icon.szInfo[..len].copy_from_slice(&text[..len]);
-    let title = text16("Enquadre");
+    let title = text16("Blink");
     icon.szInfoTitle[..title.len()].copy_from_slice(&title);
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &icon) != 0 }
 }
@@ -417,11 +455,16 @@ pub(super) fn tray_menu(hwnd: HWND) {
     const SETTINGS: usize = 11;
     const REVEAL: usize = 13;
     const UPDATE: usize = 14;
+    const GALLERY: usize = 15;
+    const TAKEOVER: usize = 16;
+    const COFFEE: usize = 17;
+    const KEYS: usize = 18;
     const DELAY: usize = 20; // 20 + seconds
     let previous = unsafe { GetForegroundWindow() };
-    let (shortcut, snap, magnifier, cursor, icon_only, available_update, updating) = APP.with(|app| {
+    let (takeover, shortcut, snap, magnifier, cursor, icon_only, available_update, updating) = APP.with(|app| {
         let app = app.borrow();
         (
+            app.capture_settings.takeover,
             app.shortcut.map(shortcut_name),
             app.capture_settings.snap,
             app.capture_settings.magnifier,
@@ -432,6 +475,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
         )
     });
     // The shortcut sits right-aligned after the tab, where menus show accelerators.
+    let shortcut = if takeover { Some("Win+Shift+S".to_owned()) } else { shortcut };
     let capture_label = shortcut.map_or("Capture".to_owned(), |s| format!("Capture\t{s}"));
     let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
     // CF_DIB = 8: any bitmap on the clipboard, which Windows converts on request.
@@ -445,6 +489,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
             AppendMenuW(delays, MF_STRING, DELAY + seconds, text16(&format!("In {seconds} seconds")).as_ptr());
         }
         AppendMenuW(popup, MF_POPUP, delays as usize, w!("Delayed capture"));
+        AppendMenuW(popup, MF_STRING, GALLERY, w!("Gallery"));
         AppendMenuW(popup, MF_STRING, OPEN, w!("Open image..."));
         let last_save = settings::load().last_save.filter(|path| path.exists());
         AppendMenuW(
@@ -460,6 +505,8 @@ pub(super) fn tray_menu(hwnd: HWND) {
             w!("Edit clipboard image"),
         );
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        AppendMenuW(popup, MF_STRING | check(takeover), TAKEOVER, w!("Use Win+Shift+S and Print Screen"));
+        AppendMenuW(popup, MF_STRING, KEYS, w!("Change keys..."));
         AppendMenuW(popup, MF_STRING | check(snap), SNAP, w!("Snap to windows"));
         AppendMenuW(
             popup,
@@ -481,7 +528,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
         );
         AppendMenuW(popup, MF_STRING | check(starts_with_windows()), STARTUP, w!("Start with Windows"));
         AppendMenuW(popup, MF_STRING, SETTINGS, w!("Settings..."));
-        if !crate::update::install_method().is_managed() {
+        if crate::update::ENABLED && !crate::update::install_method().is_managed() {
             let (label, flags) = if updating {
                 ("Updating...".to_owned(), MF_STRING | MF_GRAYED)
             } else {
@@ -496,6 +543,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
             AppendMenuW(popup, flags, UPDATE, text16(&label).as_ptr());
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        AppendMenuW(popup, MF_STRING, COFFEE, w!("Buy me a coffee"));
         let quit_flags = if updating { MF_STRING | MF_GRAYED } else { MF_STRING };
         AppendMenuW(popup, quit_flags, QUIT, w!("Quit"));
         // Bold marks what a left click on the icon does.
@@ -541,8 +589,16 @@ pub(super) fn tray_menu(hwnd: HWND) {
                 }
                 None => alert(null_mut(), "The clipboard has no image."),
             },
+            GALLERY => open_gallery(),
+            TAKEOVER => {
+                let _ = update_capture_settings(|saved| saved.takeover = !saved.takeover);
+                take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
+            }
+            COFFEE => {
+                ShellExecuteW(null_mut(), w!("open"), w!("https://buymeacoffee.com/basithladdu"), null(), null(), SW_SHOWNORMAL);
+            }
             SNAP => toggle_snap(),
-            SETTINGS => open_shortcut_window("--settings"),
+            SETTINGS | KEYS => open_shortcut_window("--settings"),
             UPDATE => {
                 if updating {
                     // Already installing on a worker thread.
@@ -606,12 +662,12 @@ pub(super) fn init_tray() -> bool {
             ..Default::default()
         };
         if RegisterClassW(&class) == 0 {
-            alert(null_mut(), "Could not register the Enquadre window.");
+            alert(null_mut(), "Could not register the Blink window.");
             return false;
         }
         let tray = window(
             0,
-            w!("Enquadre"),
+            w!("Blink"),
             WS_POPUP,
             WS_EX_TOOLWINDOW,
             rect(0, 0, 0, 0),
@@ -623,7 +679,7 @@ pub(super) fn init_tray() -> bool {
             app.taskbar_created = taskbar_created;
         });
         if tray.is_null() || !tray_icon(tray, NIM_ADD) {
-            alert(null_mut(), "Could not add Enquadre to the tray.");
+            alert(null_mut(), "Could not add Blink to the tray.");
             return false;
         }
         dark_menus();
@@ -633,6 +689,9 @@ pub(super) fn init_tray() -> bool {
             let app = app.borrow();
             (app.capture_settings.shortcut.unwrap_or(DEFAULT_KEY), app.capture_settings.onboarded)
         });
+        if onboarded {
+            take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
+        }
         if !onboarded {
             // First launch: the welcome window sets the shortcut (and registers it on close).
             register(key);
@@ -645,6 +704,7 @@ pub(super) fn init_tray() -> bool {
             open_shortcut_window("--settings");
         }
         let tray_addr = tray as usize;
+        if crate::update::ENABLED {
         crate::update::spawn_background_check(move |release| {
             post_update_result(
                 tray_addr as HWND,
@@ -652,6 +712,7 @@ pub(super) fn init_tray() -> bool {
                 Ok(crate::update::CheckResult::UpdateAvailable(release)),
             );
         });
+        }
         true
     }
 }
@@ -664,7 +725,7 @@ pub(super) fn run_tray() {
         let mutex = windows_sys::Win32::System::Threading::CreateMutexW(
             null(),
             0,
-            w!("Local\\Enquadre.Tray"),
+            w!("Local\\Blink.Tray"),
         );
         if GetLastError() == ERROR_ALREADY_EXISTS {
             crate::debug::mark("tray.already_running");
@@ -695,6 +756,12 @@ pub(super) fn run_tray() {
         if !icon.is_null() {
             DestroyIcon(icon);
         }
+    }
+}
+
+fn open_gallery() {
+    if spawn_editor("--gallery".as_ref()).is_none() {
+        alert(null_mut(), "Could not open the gallery.");
     }
 }
 

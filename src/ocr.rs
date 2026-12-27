@@ -1,5 +1,5 @@
 //! Text recognition with the operating system's own engine, so nothing heavy ships with
-//! Enquadre: Windows.Media.Ocr on Windows, Vision on macOS, and the `tesseract` command on
+//! Blink: Windows.Media.Ocr on Windows, Vision on macOS, and the `tesseract` command on
 //! Linux (installed separately; Linux has no system OCR).
 //!
 //! `recognize` blocks for a few hundred milliseconds; call it off the UI thread.

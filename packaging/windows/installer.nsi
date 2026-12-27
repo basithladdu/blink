@@ -1,42 +1,54 @@
-; Per-user installer for Enquadre (no admin rights), built by the release workflow:
-;   makensis -DVERSION=<x.y.z> -DARCH=<x64|arm64> -DEXE=<Enquadre.exe> -DLICENSE=<LICENSE> -DICON=<enquadre.ico> -DOUTPUT=<Setup.exe> installer.nsi
-; The portable zip holds the same Enquadre.exe; settings live in %LOCALAPPDATA%\Enquadre either way
-; and are kept on uninstall.
+; Per-user installer for Blink (no admin rights), built by the release workflow:
+;   makensis -DVERSION=<x.y.z> -DARCH=<x64|arm64> -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON=<blink.ico> -DSIDE=<setup.bmp> -DOUTPUT=<Setup.exe> installer.nsi
+; The portable zip holds the same Blink.exe; settings live in %LOCALAPPDATA%\Blink either way
+; and are removed on uninstall; screenshots are not.
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
 !include "FileFunc.nsh"
 
-Name "Enquadre"
+Name "Blink"
 OutFile "${OUTPUT}"
-InstallDir "$LOCALAPPDATA\Programs\Enquadre"
+InstallDir "$LOCALAPPDATA\Programs\Blink"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Enquadre.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Start Enquadre"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDE}"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SIDE}"
+BrandingText "blink.wedevit.in"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Blink.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Start Blink"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1033 "ProductName" "Enquadre"
-VIAddVersionKey /LANG=1033 "FileDescription" "Enquadre installer"
+VIAddVersionKey /LANG=1033 "ProductName" "Blink"
+VIAddVersionKey /LANG=1033 "FileDescription" "Blink installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 Microck"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 Microck. Changes (c) 2026 WEDEVIT PRIVATE LIMITED. AGPL-3.0"
 
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Enquadre"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Blink"
 
+; Three pages, no choices to get wrong. It installs for this person only, so there is no admin question.
+!define MUI_WELCOMEPAGE_TITLE "Install Blink"
+!define MUI_WELCOMEPAGE_TEXT "Blink takes screenshots. After this, Win + Shift + S and Print Screen open Blink.$\r$\n$\r$\nThe Snipping Tool stays on your PC. Remove Blink any time and those keys open the Snipping Tool again.$\r$\n$\r$\nPress Install."
+!define MUI_FINISHPAGE_TITLE "Blink is ready"
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_FINISHPAGE_TEXT "1.  Press Win + Shift + S.$\r$\n2.  Drag a box.$\r$\n3.  Paste it with Ctrl + V, or click the small picture in the corner.$\r$\n$\r$\nWant more than one? Press Several at the top, then Enter when you are done.$\r$\n$\r$\nThe gallery is in the Blink icon near the clock."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "This removes Blink. Your screenshots stay in Pictures\Blink."
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "Blink is removed"
+!define MUI_FINISHPAGE_TEXT "Win + Shift + S opens the Snipping Tool again. Your screenshots are still in Pictures\Blink."
+!insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "Enquadre requires 64-bit Windows."
+    MessageBox MB_OK|MB_ICONSTOP "Blink requires 64-bit Windows."
     Abort
   ${EndIf}
   ; The Arm64 build runs only on Windows on Arm; x64 Windows needs the x64 installer.
@@ -47,33 +59,33 @@ Function .onInit
     ${EndIf}
   !endif
   ${IfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "Enquadre requires Windows 10 or newer."
+    MessageBox MB_OK|MB_ICONSTOP "Blink requires Windows 10 or newer."
     Abort
   ${EndIf}
 FunctionEnd
 
-; The tray keeps Enquadre.exe open; it saves its settings as they change, so it can be stopped.
-!macro StopEnquadre
-  nsExec::Exec 'taskkill /f /im Enquadre.exe'
+; The tray keeps Blink.exe open; it saves its settings as they change, so it can be stopped.
+!macro StopBlink
+  nsExec::Exec 'taskkill /f /im Blink.exe'
   Pop $0
   Sleep 300
 !macroend
 
-Section "Enquadre"
+Section "Blink"
   SetShellVarContext current
   SetRegView 64
-  !insertmacro StopEnquadre
+  !insertmacro StopBlink
   SetOutPath "$INSTDIR"
-  File "/oname=Enquadre.exe" "${EXE}"
+  File "/oname=Blink.exe" "${EXE}"
   File "/oname=LICENSE.txt" "${LICENSE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Enquadre.lnk" "$INSTDIR\Enquadre.exe"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Enquadre"
+  CreateShortcut "$SMPROGRAMS\Blink.lnk" "$INSTDIR\Blink.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Blink"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Microck"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://enquadre.micr.dev"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "WEDEVIT PRIVATE LIMITED"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://blink.wedevit.in"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Enquadre.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Blink.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
@@ -82,20 +94,26 @@ Section "Enquadre"
   ClearErrors
   ${GetOptions} $R0 "/RELAUNCH" $R1
   ${IfNot} ${Errors}
-    Exec '"$INSTDIR\Enquadre.exe"'
+    Exec '"$INSTDIR\Blink.exe"'
   ${EndIf}
 SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
   SetRegView 64
-  !insertmacro StopEnquadre
-  Delete "$INSTDIR\Enquadre.exe"
+  !insertmacro StopBlink
+  Delete "$INSTDIR\Blink.exe"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\Uninstall.exe"
+  ; Windows cannot remove the folder a program is working in.
+  SetOutPath "$TEMP"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\Enquadre.lnk"
+  Delete "$SMPROGRAMS\Blink.lnk"
+  ; Only Blink's own settings. Screenshots are in Pictures\Blink and are never touched.
+  Delete "$LOCALAPPDATA\Blink\settings.txt"
+  Delete "$LOCALAPPDATA\Blink\settings.lock"
+  RMDir "$LOCALAPPDATA\Blink"
   ; Start with Windows points at the removed exe.
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Enquadre"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Blink"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd

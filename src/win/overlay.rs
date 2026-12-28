@@ -593,7 +593,7 @@ pub(super) fn capture(quick: settings::QuickActions) {
         return;
     }
     // The last little picture must not be in the next screenshot.
-    if thumb::hide() | unsay() {
+    if thumb::pause() | unsay() {
         unsafe { DwmFlush() };
     }
     let previous = unsafe { GetForegroundWindow() };
@@ -1089,7 +1089,7 @@ fn shots_action(hwnd: HWND, action: Action) {
     let saved = settings::load();
     let folder = match action {
         Action::Copy if saved.keep => settings::gallery_folder(),
-        Action::Copy => spare_folder(),
+        Action::Copy => spare_folder(!thumb::paused()),
         _ => saved.save_folder(),
     };
     let mut paths = Vec::new();
@@ -1503,6 +1503,14 @@ pub(super) fn overlay_key(hwnd: HWND, key: u32) {
         });
         if let Some((response, at)) = chosen {
             respond(hwnd, response, at);
+        }
+        return;
+    }
+    // G: the gallery instead of a screenshot. Not over pictures already taken with Several.
+    if key as u16 == VK_G && plain() {
+        if !between_shots() && APP.with(|app| app.borrow().overlay.as_ref().is_some_and(|o| !o.sel.dragging && !o.drawing)) {
+            close(hwnd, true);
+            open_gallery();
         }
         return;
     }

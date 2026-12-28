@@ -476,7 +476,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
     });
     // The shortcut sits right-aligned after the tab, where menus show accelerators.
     let shortcut = if takeover { Some("Win+Shift+S".to_owned()) } else { shortcut };
-    let capture_label = shortcut.map_or("Capture".to_owned(), |s| format!("Capture\t{s}"));
+    let capture_label = shortcut.as_ref().map_or("Capture".to_owned(), |s| format!("Capture\t{s}"));
     let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
     // CF_DIB = 8: any bitmap on the clipboard, which Windows converts on request.
     let has_image = unsafe { IsClipboardFormatAvailable(8) } != 0;
@@ -489,7 +489,8 @@ pub(super) fn tray_menu(hwnd: HWND) {
             AppendMenuW(delays, MF_STRING, DELAY + seconds, text16(&format!("In {seconds} seconds")).as_ptr());
         }
         AppendMenuW(popup, MF_POPUP, delays as usize, w!("Delayed capture"));
-        AppendMenuW(popup, MF_STRING, GALLERY, w!("Gallery"));
+        let gallery_label = shortcut.as_ref().map_or("Gallery".to_owned(), |s| format!("Gallery\t{s}, then G"));
+        AppendMenuW(popup, MF_STRING, GALLERY, text16(&gallery_label).as_ptr());
         AppendMenuW(popup, MF_STRING, OPEN, w!("Open image..."));
         let last_save = settings::load().last_save.filter(|path| path.exists());
         AppendMenuW(
@@ -759,7 +760,7 @@ pub(super) fn run_tray() {
     }
 }
 
-fn open_gallery() {
+pub(super) fn open_gallery() {
     if spawn_editor("--gallery".as_ref()).is_none() {
         alert(null_mut(), "Could not open the gallery.");
     }

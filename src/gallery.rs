@@ -1,5 +1,5 @@
 //! The gallery (`Blink --gallery`): every kept screenshot, newest first. Pick one or many, then
-//! copy, edit, show or delete them. A process of its own, so it costs nothing while closed.
+//! copy, drag, edit, show or delete them. A process of its own, so it costs nothing while closed.
 //! Only small pictures stay in memory; a full screenshot is read, shrunk and dropped again.
 
 use crate::{
@@ -34,6 +34,25 @@ fn is_picture(path: &Path) -> bool {
         .is_some_and(|ext| ["png", "jpg", "jpeg", "webp"].iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
+/// Copies `from` into `folder` as its newest picture, under a new name if that one is taken.
+fn add(from: &Path, folder: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = from.extension().unwrap_or_default().to_string_lossy();
+    let mut to = folder.join(from.file_name().unwrap_or_default());
+    let mut n = 2;
+    while to.exists() {
+        to = folder.join(format!("{stem} ({n}).{ext}"));
+        n += 1;
+    }
+    std::fs::copy(from, &to)?;
+    // The copy keeps the old date, which would hide it far down.
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&to) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+    Ok(())
+}
+
 /// Pictures in `folder`, newest first.
 fn pictures(folder: &Path) -> Vec<PathBuf> {
     let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(folder)
@@ -55,21 +74,63 @@ impl Gallery {
             .collect();
         let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "" };
         gallery.more(cx);
+        // New screenshots show up while it is open.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+                let now = cx.background_executor().spawn(async { pictures(&settings::gallery_folder()) }).await;
+                if this.update(cx, |this, cx| this.refresh(now, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         gallery
+    }
+
+    /// Shows what the folder holds `now`, keeping the picks and the pictures already read.
+    fn refresh(&mut self, now: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if now.iter().eq(self.shots.iter().map(|shot| &shot.path)) {
+            return;
+        }
+        let seen = self.shown;
+        let mut old: std::collections::HashMap<_, _> =
+            std::mem::take(&mut self.shots).into_iter().map(|shot| (shot.path.clone(), shot)).collect();
+        self.shots = now
+            .into_iter()
+            .map(|path| old.remove(&path).unwrap_or(Shot { path, thumb: None, picked: false }))
+            .collect();
+        self.shown = seen.max(PAGE).min(self.shots.len());
+        let unread = self.shots[..self.shown].iter().filter(|shot| shot.thumb.is_none()).map(|shot| shot.path.clone()).collect();
+        self.read(unread, cx);
+        cx.notify();
     }
 
     /// Shows the next page and reads its pictures one at a time in the background.
     fn more(&mut self, cx: &mut Context<Self>) {
         let from = self.shown;
         self.shown = (from + PAGE).min(self.shots.len());
-        let paths: Vec<_> = self.shots[from..self.shown].iter().map(|shot| shot.path.clone()).collect();
+        let paths = self.shots[from..self.shown].iter().map(|shot| shot.path.clone()).collect();
+        self.read(paths, cx);
+        cx.notify();
+    }
+
+    fn read(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             for path in paths {
-                let read = path.clone();
-                let small = cx
-                    .background_executor()
-                    .spawn(async move { Some(image::open(read).ok()?.thumbnail(THUMB.0, THUMB.1).into_rgba8()) })
-                    .await;
+                let small = async || {
+                    let read = path.clone();
+                    let small = async move { Some(image::open(read).ok()?.thumbnail(THUMB.0, THUMB.1).into_rgba8()) };
+                    cx.background_executor().spawn(small).await
+                };
+                let small = match small().await {
+                    None => {
+                        // Perhaps still being written.
+                        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                        small().await
+                    }
+                    read => read,
+                };
                 let Some(small) = small else { continue };
                 let alive = this.update(cx, |this, cx| {
                     if let Some(shot) = this.shots.iter_mut().find(|shot| shot.path == path) {
@@ -83,7 +144,47 @@ impl Gallery {
             }
         })
         .detach();
-        cx.notify();
+    }
+
+    /// Drags tile `i` out, with every other picked one when it is picked itself.
+    fn drag(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shot) = self.shots.get(i) else { return };
+        let paths = if shot.picked { self.picked() } else { vec![shot.path.clone()] };
+        let owner = crate::win::editor_hwnd(window) as usize;
+        cx.spawn(async move |this, cx| {
+            // Outside `update`: Windows runs its own message loop until the button is let go.
+            if crate::win::drag_files(owner as _, &paths) {
+                let _ = this.update(cx, |this, cx| {
+                    this.shots.iter_mut().for_each(|shot| shot.picked = false);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Keeps a copy of the pictures dropped on the window.
+    fn dropped(&mut self, paths: &gpui::ExternalPaths, cx: &mut Context<Self>) {
+        let folder = settings::gallery_folder();
+        let new: Vec<_> = paths.paths().iter().filter(|path| path.parent() != Some(&*folder)).cloned().collect();
+        if new.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let (added, now) = cx
+                .background_executor()
+                .spawn(async move {
+                    let added = new.iter().filter(|path| is_picture(path) && add(path, &folder).is_ok()).count();
+                    (added, pictures(&folder))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.say = if added > 0 { "Added to the gallery." } else { "Only pictures can be added." };
+                this.refresh(now, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn picked(&self) -> Vec<PathBuf> {
@@ -177,7 +278,7 @@ impl Render for Gallery {
         let status = match (count, self.shots.len()) {
             _ if !self.say.is_empty() => self.say.to_owned(),
             (0, 1) => "1 screenshot".to_owned(),
-            (0, all) => format!("{all} screenshots"),
+            (0, all) => format!("{all} screenshots. Drag any of them into an app."),
             (picked, _) => format!("{picked} picked"),
         };
         let bar = div()
@@ -234,6 +335,13 @@ impl Render for Gallery {
                     }
                     cx.notify();
                 }))
+                .on_drag((), {
+                    let view = cx.entity();
+                    move |_, _, window, cx| {
+                        view.update(cx, |this, cx| this.drag(i, window, cx));
+                        crate::ui::hand_drag_to_windows(window, cx)
+                    }
+                })
                 .when_some(shot.thumb.clone(), |tile, thumb| {
                     tile.child(img(thumb).w(px(176.)).h(px(110.)).object_fit(gpui::ObjectFit::ScaleDown))
                 })
@@ -266,6 +374,7 @@ impl Render for Gallery {
         div()
             .track_focus(&self.keys)
             .on_key_down(cx.listener(Self::key))
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths, cx)))
             .size_full()
             .flex()
             .flex_col()
@@ -306,4 +415,15 @@ fn lists_only_pictures_newest_first() {
     let names: Vec<_> = pictures(dir.path()).iter().map(|p| p.file_name().unwrap().to_owned()).collect();
     assert_eq!(names, ["new.PNG", "mid.webp", "old.png"]);
     assert!(pictures(&dir.path().join("missing")).is_empty());
+
+    // One dropped in twice is kept twice, as the newest.
+    let folder = dir.path().join("gallery");
+    let from = dir.path().join("old.png");
+    add(&from, &folder).unwrap();
+    add(&from, &folder).unwrap();
+    let mut names: Vec<_> = pictures(&folder).iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["old (2).png", "old.png"]);
+    let age = std::fs::metadata(folder.join("old.png")).unwrap().modified().unwrap().elapsed().unwrap();
+    assert!(age.as_secs() < 30);
 }

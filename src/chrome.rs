@@ -463,12 +463,18 @@ pub enum ThumbPart {
     PastePath,
     Edit,
     Save,
+    Gallery,
     Close,
 }
 
 #[cfg(windows)]
-const THUMB_PARTS: [(ThumbPart, (&str, f32)); 4] =
-    [(ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE)];
+const THUMB_PARTS: [(ThumbPart, (&str, f32)); 5] = [
+    (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE),
+    (ThumbPart::Gallery, GALLERY),
+];
+/// Pictures drawn in a pile; the badge counts the rest.
+#[cfg(windows)]
+pub const THUMB_PILE: usize = 3;
 #[cfg(windows)]
 const THUMB_PAD: f32 = 11.;
 /// The picture's box inside the thumbnail, logical pixels: left, top, height.
@@ -502,23 +508,28 @@ pub fn thumb_part(scale: f32, p: (i32, i32)) -> Option<ThumbPart> {
 /// `picture` made small enough for the thumbnail's box. Done once, as the full one can be huge.
 #[cfg(windows)]
 pub fn thumb_picture(scale: f32, picture: &image::RgbaImage) -> image::RgbaImage {
-    let (bw, bh) = ((thumb_size().0 - 2. * THUMB_BOX.0) * scale, THUMB_BOX.2 * scale);
+    thumb_fit(picture, (thumb_size().0 - 2. * THUMB_BOX.0) * scale, THUMB_BOX.2 * scale)
+}
+
+#[cfg(windows)]
+fn thumb_fit(picture: &image::RgbaImage, bw: f32, bh: f32) -> image::RgbaImage {
     let fit = (bw / picture.width() as f32).min(bh / picture.height() as f32).min(1.);
     let size = |v: u32| ((v as f32 * fit) as u32).max(1);
     image::imageops::thumbnail(picture, size(picture.width()), size(picture.height()))
 }
 
-/// The little picture shown after a screenshot, with its buttons. `count` shows on several.
+/// The little picture shown after a screenshot, with its buttons. Several lie in a pile,
+/// the last of `smalls` on top, and `count` shows on them.
 #[cfg(windows)]
-pub fn thumb(scale: f32, small: &image::RgbaImage, count: usize, hot: Option<ThumbPart>) -> Sprite {
+pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, hot: Option<ThumbPart>) -> Sprite {
     let (w, h) = thumb_size();
     let labels = THUMB_PARTS.map(|p| p.1);
     let mut body = format!(
         r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#141416"/>"##,
         THUMB_BOX.0, THUMB_BOX.1, w - 2. * THUMB_BOX.0, THUMB_BOX.2
     );
-    let tip = THUMB_TIP.1 * 0.9;
-    body += &format!(r#"<path transform="translate({} 160) scale(0.9)" fill="{SUBTLE}" d="{}"/>"#, (w - tip) / 2., THUMB_TIP.0);
+    let (tip, advance) = if count > 1 { THUMB_TIP_ALL } else { THUMB_TIP };
+    body += &format!(r#"<path transform="translate({} 160) scale(0.9)" fill="{SUBTLE}" d="{tip}"/>"#, (w - advance * 0.9) / 2.);
     body += &row_svg(&labels, THUMB_PAD, THUMB_ROW, |i| {
         let lit = hot == Some(THUMB_PARTS[i].0);
         match (i, lit) {
@@ -529,16 +540,29 @@ pub fn thumb(scale: f32, small: &image::RgbaImage, count: usize, hot: Option<Thu
         }
     });
     let mut out = sprite(&panel(w, h, 12., true, &body), w, h, scale, SHADOW);
-    let (bx, by) = (
-        out.inset + ((w * scale) as i32 - small.width() as i32) / 2,
-        out.inset + ((THUMB_BOX.1 + THUMB_BOX.2 / 2.) * scale) as i32 - small.height() as i32 / 2,
-    );
-    for (x, y, pixel) in small.enumerate_pixels() {
-        let at = ((y as i32 + by) as usize * out.width as usize + (x as i32 + bx) as usize) * 4;
-        let alpha = u16::from(pixel.0[3]);
-        for c in 0..3 {
-            let (new, old) = (u16::from(pixel.0[c]), u16::from(out.rgba[at + c]));
-            out.rgba[at + c] = ((new * alpha + old * (255 - alpha) + 127) / 255) as u8;
+    let pile = smalls.len() > 1;
+    for (i, small) in smalls.iter().enumerate() {
+        // Each older one peeks out further up and to the left.
+        let shift = |step: f32| ((i as f32 - (smalls.len() - 1) as f32 / 2.) * step * scale) as i32;
+        let fitted;
+        let small = if pile {
+            fitted = thumb_fit(small, (w - 2. * THUMB_BOX.0 - 48.) * scale, (THUMB_BOX.2 - 28.) * scale);
+            &fitted
+        } else {
+            small
+        };
+        let (bx, by) = (
+            out.inset + ((w * scale) as i32 - small.width() as i32) / 2 + shift(16.),
+            out.inset + ((THUMB_BOX.1 + THUMB_BOX.2 / 2.) * scale) as i32 - small.height() as i32 / 2 + shift(9.),
+        );
+        for (x, y, pixel) in small.enumerate_pixels() {
+            let at = ((y as i32 + by) as usize * out.width as usize + (x as i32 + bx) as usize) * 4;
+            let edge = pile && (x == 0 || y == 0 || x + 1 == small.width() || y + 1 == small.height());
+            let alpha = u16::from(pixel.0[3]);
+            for c in 0..3 {
+                let (new, old) = (u16::from(pixel.0[c]), u16::from(out.rgba[at + c]));
+                out.rgba[at + c] = if edge { 150 } else { ((new * alpha + old * (255 - alpha) + 127) / 255) as u8 };
+            }
         }
     }
     let close = if hot == Some(ThumbPart::Close) { PRIMARY_PRESSED } else { "#1f1f22" };
@@ -848,11 +872,18 @@ mod tests {
         for scale in [1., 1.25, 2.] {
             let picture = image::RgbaImage::from_pixel(3000, 9000, image::Rgba([9, 200, 9, 255]));
             let small = thumb_picture(scale, &picture);
-            let art = thumb(scale, &small, 3, None);
+            let art = thumb(scale, std::slice::from_ref(&small), 3, None);
             let (w, h) = ((art.width as i32) - 2 * art.inset, (art.height as i32) - 2 * art.inset);
             assert_eq!(thumb_part(scale, (w / 2, h / 4)), Some(ThumbPart::Paste));
             assert_eq!(thumb_part(scale, (w - 12, 12)), Some(ThumbPart::Close));
-            assert_eq!(thumb_part(scale, (w - 14, h - 14)), Some(ThumbPart::Save));
+            assert_eq!(thumb_part(scale, (w - 14, h - 14)), Some(ThumbPart::Gallery));
+            // Tall, wide and tiny pictures all stay inside the box, alone or in a pile.
+            for (pw, ph) in [(4000, 30), (30, 4000), (1, 1), (1920, 1080)] {
+                let small = thumb_picture(scale, &image::RgbaImage::from_pixel(pw, ph, image::Rgba([9, 9, 9, 255])));
+                for n in 1..=THUMB_PILE {
+                    thumb(scale, &vec![small.clone(); n], n, None);
+                }
+            }
             assert_eq!(thumb_part(scale, (w + 1, 12)), None);
         }
     }

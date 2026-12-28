@@ -317,6 +317,9 @@ pub struct Hooks {
     /// Lets the Windows capture worker hide the editor and release its document.
     #[cfg(windows)]
     pub close: Option<Rc<dyn Fn() -> bool>>,
+    /// Drags the composed image out into another app; called with the button still held.
+    #[cfg(windows)]
+    pub drag: Rc<dyn Fn(RgbaImage, Format, &mut Window, &mut App)>,
     /// The clipboard's image, for Ctrl+V.
     pub paste: Rc<dyn Fn(&mut App) -> Option<RgbaImage>>,
     /// Puts recognized text on the clipboard; returns success.
@@ -1293,6 +1296,10 @@ impl Render for EditorView {
             .on_key_down(cx.listener(Self::key))
             // Dropping an image file adds it as a layer at the drop point, like Ctrl+V.
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, window, cx| {
+                #[cfg(windows)]
+                if paths.paths().iter().any(|path| crate::win::dragged(path)) {
+                    return;
+                }
                 if let Some(image) = paths.paths().iter().find_map(|path| image::open(path).ok()) {
                     this.input();
                     let at = this.to_work(bounds, window.mouse_position());
@@ -1510,6 +1517,8 @@ pub fn preview(image: RgbaImage, name: String, output: std::path::PathBuf) {
             }),
             #[cfg(windows)]
             close: None,
+            #[cfg(windows)]
+            drag: Rc::new(|_, _, _, _| {}),
             store_prefs: Rc::new(|line| println!("prefs {line}")),
             prefs: std::env::var("ENQUADRE_PREFS").ok(),
         };

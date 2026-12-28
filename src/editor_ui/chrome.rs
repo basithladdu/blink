@@ -189,6 +189,39 @@ impl EditorView {
             .hover(|s| s.bg(rgb(0x232326)))
             .child(icon_svg(if copied { "tick.svg" } else { "copy.svg" }, 16., TEXT))
             .child(if copied { "Copied" } else { "Copy" });
+        #[cfg(windows)]
+        let drag = {
+            let view = cx.entity();
+            div()
+                .id("drag")
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(32.))
+                .w(px(84.))
+                .gap_2()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_grab()
+                .occlude()
+                .map(raised)
+                .hover(|s| s.bg(rgb(0x232326)))
+                .tooltip(|_, cx| cx.new(|_| Tip { label: "Drag the picture into any app or folder".into(), keys: None }).into())
+                .on_click(cx.listener(|this, _, _, cx| this.confirm("Hold Drag and pull it into an app", cx)))
+                .on_drag((), move |_, _, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.input();
+                        this.finish_text(window);
+                        let image = this.model.render(false);
+                        (this.hooks.drag.clone())(image, this.format, window, cx);
+                    });
+                    crate::ui::hand_drag_to_windows(window, cx)
+                })
+                .child(icon_svg("drag.svg", 16., TEXT))
+                .child("Drag")
+        };
         let accent = |el: gpui::Stateful<gpui::Div>| {
             primary_fill(el)
                 .h(px(32.))
@@ -292,6 +325,11 @@ impl EditorView {
             .child(div().w(px(8.)))
             .child(copy)
             .child(div().w(px(8.)))
+            .map(|header| {
+                #[cfg(windows)]
+                let header = header.child(drag).child(div().w(px(8.)));
+                header
+            })
             .child(div().flex().child(save).child(format))
             .child(div().w(px(12.)))
             // macOS keeps its traffic lights; Linux follows the decoration mode the desktop grants.

@@ -16,6 +16,7 @@ pub(crate) use tray::{set_start_with_windows, starts_with_windows};
 use editor::*;
 use overlay::*;
 use shortcut::*;
+pub(crate) use thumb::{drag_files, dragged};
 use thumb::{after_shot, spare_folder};
 use tray::*;
 
@@ -68,6 +69,8 @@ const PREPARE_OVERLAY: u32 = WM_APP + 6;
 const SHOT_SAVED: u32 = WM_APP + 7;
 /// A long page is joined.
 const LONG_DONE: u32 = WM_APP + 8;
+/// The capture screen closed: the little picture comes back if nothing new was taken.
+const THUMB_BACK: u32 = WM_APP + 9;
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
 
 #[derive(Clone)]
@@ -224,6 +227,10 @@ fn close(hwnd: HWND, restore: bool) -> HWND {
         }
     }
     drop(overlay);
+    if thumb::paused() {
+        let tray = APP.with(|app| app.borrow().tray);
+        unsafe { PostMessageW(tray, THUMB_BACK, 0, 0) };
+    }
     previous
 }
 
@@ -557,8 +564,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     thumb::saved();
                     return 0;
                 }
+                THUMB_BACK => {
+                    thumb::back();
+                    return 0;
+                }
                 LONG_DONE => {
                     long::finished();
+                    thumb::back();
                     return 0;
                 }
                 UPDATE_CHECKED => {

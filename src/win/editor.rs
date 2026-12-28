@@ -103,6 +103,11 @@ pub(super) enum EditorCommand {
         image: RgbaImage,
         output: editor_ui::Output,
     },
+    Drag {
+        owner: HWND,
+        image: RgbaImage,
+        format: Format,
+    },
     Alert {
         owner: HWND,
         message: String,
@@ -247,6 +252,9 @@ fn editor_hooks(
     editor_ui::Hooks {
         output: on_output,
         close,
+        drag: std::rc::Rc::new(|image, format, window, _| {
+            let _ = queue_editor(EditorCommand::Drag { owner: editor_hwnd(window), image, format });
+        }),
         paste: std::rc::Rc::new(|_| pixels::paste(null_mut())),
         copy_text: std::rc::Rc::new(move |text, _| {
             let copied = pixels::copy_text(owner, &text);
@@ -449,6 +457,19 @@ pub(super) fn run_editor(input: async_channel::Receiver<EditorInput>, reusable: 
                                 crate::sound::play(crate::sound::Cue::Done);
                                 after_capture(image, saved);
                             }
+                        }
+                    }
+                    EditorCommand::Drag { owner, image, format } => {
+                        let (image, file) = cx.background_executor().spawn(async move {
+                            let file = write_in(&thumb::drag_folder(), &image, format);
+                            (image, file)
+                        }).await;
+                        match file {
+                            Ok(file) => if unsafe { IsWindow(owner) } != 0 && drag_files(owner, &[file]) {
+                                crate::sound::play(crate::sound::Cue::Done);
+                                after_capture(image, None);
+                            },
+                            Err(message) => alert(owner, &message),
                         }
                     }
                     EditorCommand::Alert { owner, message } => {

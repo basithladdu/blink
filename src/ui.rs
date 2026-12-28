@@ -122,6 +122,16 @@ pub(crate) fn divider_h() -> impl IntoElement {
     div().w_full().h(px(1.)).my(px(4.)).bg(rgba(EDGE))
 }
 
+/// The end of an `on_drag` that Windows carries on from here: GPUI's own drag, which cannot
+/// leave the window, is dropped again and shows nothing.
+#[cfg(windows)]
+pub(crate) fn hand_drag_to_windows(window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<gpui::EmptyView> {
+    window.defer(cx, |window, cx| {
+        cx.stop_active_drag(window);
+    });
+    cx.new(|_| gpui::EmptyView)
+}
+
 pub(crate) fn icon_svg(path: &'static str, size: f32, color: u32) -> gpui::Svg {
     svg().path(path).flex_none().size(px(size)).text_color(rgb(color))
 }

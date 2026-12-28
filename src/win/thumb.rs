@@ -7,30 +7,64 @@ use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
 
 const GONE_TIMER: usize = 1;
 const WM_MOUSELEAVE: u32 = 0x02a3;
-/// How long it stays: after the screenshot, and after the pointer leaves it.
+/// How long it stays after the screenshot, and after the pointer leaves it. A pile waits longer:
+/// someone is collecting, and still has to find where it goes.
 const STAY: u32 = 9000;
-const STAY_AFTER: u32 = 3000;
+const STAY_PILE: u32 = 60_000;
 
-/// The last screenshot taken, for as long as it is what the clipboard holds.
-#[derive(Default)]
-pub(super) struct Shot {
+/// What one capture added.
+struct Part {
     id: u64,
-    /// Where it is kept. Empty until the file is written, a moment after the screenshot.
+    /// Where it is kept. Empty until the files are written, a moment after the screenshot.
     files: Vec<PathBuf>,
     count: usize,
+}
+
+/// The last screenshot, on top of the ones taken while the little picture was still showing.
+#[derive(Default)]
+pub(super) struct Shot {
+    parts: Vec<Part>,
+    /// The clipboard holds the whole pile, not only the last capture.
+    all: bool,
+    /// Off the screen only while the next screenshot is taken.
+    paused: bool,
     /// The clipboard's change count after our copy: a different one means someone copied since.
     clipboard: u32,
     /// The clipboard also holds the path now, for the terminal in front.
     with_path: bool,
     watch: isize,
     hwnd: HWND,
-    small: RgbaImage,
+    /// The newest few, the last one on top.
+    smalls: Vec<RgbaImage>,
     scale: f32,
     at: (i32, i32),
     hot: Option<ThumbPart>,
     pressed: Option<(ThumbPart, Point)>,
     /// The window in front when the screenshot was taken: where a paste goes.
     target: HWND,
+}
+
+impl Shot {
+    /// Every file, oldest first; none while one is still being written.
+    fn files(&self) -> Vec<PathBuf> {
+        if self.parts.iter().any(|part| part.files.is_empty()) {
+            return Vec::new();
+        }
+        self.parts.iter().flat_map(|part| part.files.clone()).collect()
+    }
+
+    /// The files of what the clipboard holds.
+    fn copied(&self) -> Vec<PathBuf> {
+        if self.all { self.files() } else { self.parts.last().map(|part| part.files.clone()).unwrap_or_default() }
+    }
+
+    fn count(&self) -> usize {
+        self.parts.iter().map(|part| part.count).sum()
+    }
+
+    fn stay(&self) -> u32 {
+        if self.count() > 1 { STAY_PILE } else { STAY }
+    }
 }
 
 static SAVED: Mutex<Vec<(u64, Result<Vec<PathBuf>, String>)>> = Mutex::new(Vec::new());
@@ -61,17 +95,26 @@ unsafe extern "system" {
 /// A screenshot is on the clipboard and in `images`. Shows it, keeps it and runs what follows.
 /// `saved` holds the files when they are written already; `target` is the window a paste goes to.
 pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bool, target: HWND) {
-    let Some(first) = images.first() else { return };
+    if images.is_empty() {
+        return;
+    }
+    // Still showing when this capture began: the new one goes on top of the pile.
+    let (mut parts, smalls) = APP.with(|app| {
+        let mut app = app.borrow_mut();
+        let shot = app.shot.as_mut().filter(|shot| shot.paused);
+        shot.map(|shot| (std::mem::take(&mut shot.parts), std::mem::take(&mut shot.smalls))).unwrap_or_default()
+    });
+    let fresh = parts.is_empty();
     forget();
     let (show, keep) = APP.with(|app| {
         let app = app.borrow();
         (app.capture_settings.thumb, app.capture_settings.keep)
     });
     let id = LAST_ID.fetch_add(1, Ordering::Relaxed) + 1;
+    parts.push(Part { id, files: saved.clone(), count: images.len() });
     let mut shot = Shot {
-        id,
-        files: saved.clone(),
-        count: images.len(),
+        parts,
+        smalls,
         clipboard: if copied { unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() } } else { 0 },
         target,
         ..Default::default()
@@ -81,7 +124,11 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
         SetWinEventHook(FOREGROUND, FOREGROUND, null_mut(), front_changed, 0, 0, 0)
     };
     if show {
-        open(&mut shot, first);
+        open(&mut shot);
+        let newest = images.len().saturating_sub(chrome::THUMB_PILE);
+        shot.smalls.extend(images[newest..].iter().map(|image| chrome::thumb_picture(shot.scale, image)));
+        let older = shot.smalls.len().saturating_sub(chrome::THUMB_PILE);
+        shot.smalls.drain(..older);
     }
     APP.with(|app| app.borrow_mut().shot = Some(shot));
     draw();
@@ -91,7 +138,7 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
     if saved.is_empty() {
         // Off this thread, so the paste is ready before the file is.
         run_worker(move || {
-            let folder = if keep { settings::gallery_folder() } else { spare_folder() };
+            let folder = if keep { settings::gallery_folder() } else { spare_folder(fresh) };
             let files: Result<Vec<_>, _> = images.iter().map(|image| write_in(&folder, image, Format::Png)).collect();
             if let Err(error) = &files {
                 eprintln!("{error}");
@@ -110,10 +157,12 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
 }
 
 /// Where a picture waits when the person has turned the gallery off: only so it can be dragged
-/// or given as a path. The one before is deleted.
-pub(super) fn spare_folder() -> PathBuf {
+/// or given as a path. Unless a pile is being added to, the ones before are deleted.
+pub(super) fn spare_folder(fresh: bool) -> PathBuf {
     let folder = std::env::temp_dir().join("Blink");
-    clear_spare(&folder);
+    if fresh {
+        clear_spare(&folder);
+    }
     folder
 }
 
@@ -132,13 +181,20 @@ pub(super) fn saved() {
     for (id, files) in done {
         let failed = APP.with(|app| {
             let mut app = app.borrow_mut();
-            let shot = app.shot.as_mut().filter(|shot| shot.id == id)?;
+            let shot = app.shot.as_mut()?;
+            let at = shot.parts.iter().position(|part| part.id == id)?;
             match files {
                 Ok(files) => {
-                    shot.files = files;
+                    shot.parts[at].files = files;
                     None
                 }
-                Err(error) => Some(error),
+                Err(error) => {
+                    // The rest of the pile can still be used.
+                    if shot.parts.len() > 1 {
+                        shot.parts.remove(at);
+                    }
+                    Some(error)
+                }
             }
         });
         if let Some(error) = failed {
@@ -148,12 +204,11 @@ pub(super) fn saved() {
     give_path();
 }
 
-fn open(shot: &mut Shot, picture: &RgbaImage) {
+fn open(shot: &mut Shot) {
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&mut pointer) };
     let Some(work) = monitor_work_area(pointer) else { return };
     shot.scale = dip_at(pointer, 1000) as f32 / 1000.;
-    shot.small = chrome::thumb_picture(shot.scale, picture);
     let (w, h) = chrome::thumb_size();
     let edge = 16.;
     shot.at = (
@@ -176,14 +231,14 @@ fn draw() {
     let shown = APP.with(|app| {
         let app = app.borrow();
         let shot = app.shot.as_ref().filter(|shot| !shot.hwnd.is_null())?;
-        Some((shot.hwnd, shot.at, chrome::thumb(shot.scale, &shot.small, shot.count, shot.hot)))
+        Some((shot.hwnd, shot.at, shot.stay(), chrome::thumb(shot.scale, &shot.smalls, shot.count(), shot.hot)))
     });
-    if let Some((hwnd, at, art)) = shown {
+    if let Some((hwnd, at, stay, art)) = shown {
         pixels::show_layered(hwnd, at.0, at.1, &art);
         unsafe {
             if IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                SetTimer(hwnd, GONE_TIMER, STAY, None);
+                SetTimer(hwnd, GONE_TIMER, stay, None);
             }
         }
     }
@@ -195,6 +250,37 @@ pub(super) fn hide() -> bool {
         app.borrow_mut().shot.as_mut().map_or(null_mut(), |shot| std::mem::replace(&mut shot.hwnd, null_mut()))
     });
     !hwnd.is_null() && unsafe { DestroyWindow(hwnd) } != 0
+}
+
+/// Hides it while the next screenshot is taken, so it is not in it. True if it was showing.
+pub(super) fn pause() -> bool {
+    let hidden = hide();
+    if hidden {
+        APP.with(|app| {
+            if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                shot.paused = true;
+            }
+        });
+    }
+    hidden
+}
+
+pub(super) fn paused() -> bool {
+    APP.with(|app| app.borrow().shot.as_ref().is_some_and(|shot| shot.paused))
+}
+
+/// Shows it again when the next screenshot was not taken after all.
+pub(super) fn back() {
+    if !paused() || !idle() {
+        return;
+    }
+    if let Some(mut shot) = APP.with(|app| app.borrow_mut().shot.take()) {
+        shot.paused = false;
+        (shot.hot, shot.pressed) = (None, None);
+        open(&mut shot);
+        APP.with(|app| app.borrow_mut().shot = Some(shot));
+        draw();
+    }
 }
 
 /// Lets go of the last screenshot altogether.
@@ -244,7 +330,7 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if far {
                     shot.pressed = None;
                 }
-                (changed, far && !shot.files.is_empty())
+                (changed, far && !shot.files().is_empty())
             });
             unsafe {
                 KillTimer(hwnd, GONE_TIMER);
@@ -260,12 +346,12 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_MOUSELEAVE => {
+            wait(hwnd);
             APP.with(|app| {
                 if let Some(shot) = app.borrow_mut().shot.as_mut() {
                     shot.hot = None;
                 }
             });
-            unsafe { SetTimer(hwnd, GONE_TIMER, STAY_AFTER, None) };
             draw();
         }
         WM_LBUTTONUP => {
@@ -287,22 +373,37 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     0
 }
 
+/// Starts the wait before it goes away by itself.
+fn wait(hwnd: HWND) {
+    let stay = APP.with(|app| app.borrow().shot.as_ref().map_or(STAY, Shot::stay));
+    unsafe { SetTimer(hwnd, GONE_TIMER, stay, None) };
+}
+
 /// The shadow's margin around the drawing, in physical pixels (as `chrome::sprite` rounds it).
 fn chrome_inset(scale: f32) -> i32 {
     (12. * scale).ceil() as i32
 }
 
 fn act(part: ThumbPart) {
-    let Some((files, target)) = APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.files.clone(), shot.target))) else { return };
+    let found = APP.with(|app| {
+        app.borrow().shot.as_ref().map(|shot| (shot.files(), shot.target, shot.parts.len() > 1, shot.all))
+    });
+    let Some((files, target, pile, all)) = found else { return };
     match part {
         ThumbPart::Close => {
             hide();
         }
-        ThumbPart::Paste => {
-            if !still_ours() && !files.is_empty() {
+        ThumbPart::Gallery => open_gallery(),
+        ThumbPart::Paste if !pile || !files.is_empty() => {
+            if (!still_ours() || pile && !all) && !files.is_empty() {
                 let tray = APP.with(|app| app.borrow().tray);
                 if copy_pictures(tray, &files) {
                     own_clipboard(false);
+                    APP.with(|app| {
+                        if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                            shot.all = true;
+                        }
+                    });
                 }
             }
             paste_into(target);
@@ -406,9 +507,42 @@ fn paste_into(target: HWND) {
 }
 
 fn drag_out(hwnd: HWND) {
+    let files = APP.with(|app| app.borrow().shot.as_ref().map(Shot::files).unwrap_or_default());
+    if drag_files(hwnd, &files) {
+        hide();
+    } else {
+        wait(hwnd);
+    }
+}
+
+/// Where the editor puts a picture it is dragging out. Chats may read the file long after the
+/// drop, so each stays a day.
+pub(super) fn drag_folder() -> PathBuf {
+    let folder = std::env::temp_dir().join("Blink").join("drag");
+    for file in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age.as_secs() > 24 * 60 * 60) && file.file_name().to_string_lossy().starts_with("Blink_") {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    folder
+}
+
+/// The editor's own picture, let go over an editor: nothing to add.
+pub(crate) fn dragged(path: &std::path::Path) -> bool {
+    path.starts_with(std::env::temp_dir().join("Blink").join("drag"))
+}
+
+/// Drags files out of `hwnd` until the button is let go; true once another window took them.
+/// It runs its own message loop, so nothing of the app may be borrowed.
+pub(crate) fn drag_files(hwnd: HWND, files: &[PathBuf]) -> bool {
     use std::os::windows::ffi::OsStrExt;
-    let files = APP.with(|app| app.borrow().shot.as_ref().map(|shot| shot.files.clone()).unwrap_or_default());
-    let Some(folder) = files.first().and_then(|file| file.parent()) else { return };
+    let held = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+    // Let go already: it would drop on whatever is under the pointer by now.
+    if !held(VK_LBUTTON) && !held(VK_RBUTTON) {
+        return false;
+    }
+    let Some(folder) = files.first().and_then(|file| file.parent()) else { return false };
     let mut dropped = 0u32;
     unsafe {
         static OLE: std::sync::Once = std::sync::Once::new();
@@ -420,9 +554,12 @@ fn drag_out(hwnd: HWND) {
             let mut id = null_mut();
             (SHParseDisplayName(name.as_ptr(), null_mut(), &mut id, 0, null_mut()) == 0).then_some(id)
         };
-        let Some(folder) = id(folder) else { return };
+        // Saved and copied pictures can lie in different folders: then every name is a full one.
+        let together = files.iter().all(|file| file.parent() == Some(folder));
+        let folder = if together { id(folder) } else { None };
+        let folder = folder.unwrap_or(null_mut());
         let ids: Vec<Ptr> = files.iter().filter_map(|file| id(file)).collect();
-        let names: Vec<Ptr> = ids.iter().map(|&id| ILFindLastID(id)).collect();
+        let names: Vec<Ptr> = ids.iter().map(|&id| if folder.is_null() { id } else { ILFindLastID(id) }).collect();
         let mut data = null_mut();
         if SHCreateDataObject(folder, names.len() as u32, names.as_ptr(), null_mut(), &DATA_OBJECT, &mut data) == 0 && !data.is_null() {
             const COPY: u32 = 1;
@@ -434,10 +571,10 @@ fn drag_out(hwnd: HWND) {
         ids.into_iter().for_each(|id| ILFree(id));
         ILFree(folder);
     }
-    if dropped != 0 {
-        hide();
-    } else {
-        unsafe { SetTimer(hwnd, GONE_TIMER, STAY_AFTER, None) };
+    let mut at = POINT::default();
+    dropped != 0 && unsafe {
+        GetCursorPos(&mut at);
+        GetAncestor(WindowFromPoint(at), GA_ROOT) != hwnd
     }
 }
 
@@ -460,7 +597,7 @@ fn own_clipboard(with_path: bool) {
 /// there; everywhere else it holds the picture alone, so no chat gets a path by surprise.
 fn give_path() {
     let Some((files, with_path)) =
-        APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.files.clone(), shot.with_path)))
+        APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.copied(), shot.with_path)))
     else {
         return;
     };

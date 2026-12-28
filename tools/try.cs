@@ -5,7 +5,7 @@
 //   try.exe keepclip <folder>             saves what is on the clipboard;  putclip <folder>  puts it back
 //   try.exe clip                          what kinds of data are on the clipboard, and any text or files
 //   try.exe target <log>                  a window to paste and drop into; it logs what arrives
-//   try.exe do <step> <step> ...          key:27  key:91+16+83  drag:x1,y1,x2,y2  click:x,y  wait:ms  need:process  front:title  hover:x,y  wheel:n  shot:file.png
+//   try.exe do <step> <step> ...          key:27  key:91+16+83  drag:x1,y1,x2,y2  click:x,y  wait:ms  need:process  front:title  top:x,y,title  under:x,y,title  pull:x1,y1,x2,y2  hover:x,y  wheel:n  shot:file.png
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -67,6 +67,10 @@ static class Try {
         if (Clipboard.ContainsFileDropList()) File.WriteAllLines(Path.Combine(dir, "files.txt"), new List<string>(System.Linq.Enumerable.Cast<string>(Clipboard.GetFileDropList())).ToArray());
         Console.WriteLine("kept " + Directory.GetFiles(dir).Length + " kinds");
     }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
     static void PutClip(string dir) {
         var d = new DataObject(); bool any = false;
         foreach (var k in kinds) { var f = Path.Combine(dir, k + ".txt"); if (File.Exists(f)) { d.SetData(k, File.ReadAllText(f)); any = true; } }
@@ -76,7 +80,7 @@ static class Try {
         Console.WriteLine(any ? "put back" : "was empty, cleared");
     }
     static void Target(string log) {
-        var form = new Form { Text = "Blink paste test", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(80, 80, 900, 560) };
+        var form = new Form { Text = "Blink paste test", TopMost = true, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(80, 80, 900, 560) };
         var rich = new RichTextBox { Bounds = new Rectangle(10, 10, 560, 240) };
         var plain = new TextBox { Multiline = true, Bounds = new Rectangle(10, 260, 560, 240) };
         var drop = new Label { Text = "drop here", AllowDrop = true, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(590, 10, 280, 490) };
@@ -137,6 +141,21 @@ static class Try {
                 var b = new StringBuilder(300); bool on = false;
                 for (int k = 0; k < 40 && !on; k++) { GetWindowText(GetForegroundWindow(), b, 300); on = b.ToString().Contains(s[1]); if (!on) Thread.Sleep(50); }
                 if (!on) { Console.WriteLine("stopped: in front is '" + b + "', not " + s[1]); return 1; }
+            } else if (s[0] == "top") {     // x,y,title: puts that window there, over everything
+                var u = s[1].Split(new[] { ',' }, 3); var h = IntPtr.Zero;
+                for (int k = 0; k < 60 && (h = FindWindow(null, u[2])) == IntPtr.Zero; k++) Thread.Sleep(50);
+                if (h == IntPtr.Zero) { Console.WriteLine("stopped: no window " + u[2]); return 1; }
+                SetWindowPos(h, new IntPtr(-1), int.Parse(u[0]), int.Parse(u[1]), 0, 0, 0x11);
+            } else if (s[0] == "under") {   // x,y,title: stop unless that window is at that point: never drop into someone's work
+                var u = s[1].Split(new[] { ',' }, 3); var b = new StringBuilder(300);
+                GetWindowText(GetAncestor(WindowFromPoint(new Point(int.Parse(u[0]), int.Parse(u[1]))), 2), b, 300);
+                if (!b.ToString().Contains(u[2])) { Console.WriteLine("stopped: at " + u[0] + "," + u[1] + " is '" + b + "', not " + u[2]); return 1; }
+            } else if (s[0] == "pull") {     // a drag at the speed of a hand
+                var n = Array.ConvertAll(s[1].Split(','), int.Parse);
+                SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80);
+                for (int k = 1; k <= 30; k++) { SetCursorPos(n[0] + (n[2] - n[0]) * k / 30, n[1] + (n[3] - n[1]) * k / 30); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(25); }
+                for (int k = 0; k < 6; k++) { mouse_event(1, k % 2 == 0 ? 1 : -1, 0, 0, UIntPtr.Zero); Thread.Sleep(50); }
+                mouse_event(4, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "hover") {
                 var n = Array.ConvertAll(s[1].Split(','), int.Parse); SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "rclick") {

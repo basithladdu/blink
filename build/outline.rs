@@ -74,7 +74,8 @@ pub fn generate(out: &Path) {
         ("LONG_BUSY", "Scrolling and joining. Press Esc to stop."),
         ("T_AREA", "Area or window"), ("T_FREE", "Freehand"), ("T_SCREEN", "Full screen"), ("T_ALL", "All screens"),
         ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over the words. They are copied as text."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
-        ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere")] {
+        ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
+        ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
         if !["COPY", "SAVE", "EDIT"].contains(&name) {

@@ -6,7 +6,7 @@
 
 <kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> &nbsp;opens Blink instead of the Snipping Tool.
 
-**Free** &nbsp;·&nbsp; **No account** &nbsp;·&nbsp; **2.3 MB** &nbsp;·&nbsp; Windows 10 and 11, 64-bit
+**Free** &nbsp;·&nbsp; **No account** &nbsp;·&nbsp; **2.4 MB** &nbsp;·&nbsp; Windows 10 and 11, 64-bit
 
 <a href="https://blink.wedevit.in/#get"><img src=".github/assets/download.svg" width="300" alt="Download Blink"></a>
 
@@ -36,12 +36,13 @@
 
 ## Let go. It is copied.
 
-<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit and Save">
+<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit, Save and Gallery">
 
 A small picture waits in the corner:
 
 - **Click it** to paste where you were typing.
-- **Drag it** into a chat, an email or a folder.
+- **Drag it** into Claude, WhatsApp, an email or a folder.
+- **Take a few in a row** and they pile up, on top of your other windows. Drag the pile and they all go together.
 - **Paste path** for a code editor. In a terminal, <kbd>Ctrl</kbd> + <kbd>V</kbd> gives you the file path by itself.
 
 It never presses Send.
@@ -52,13 +53,15 @@ It never presses Send.
 
 <div align="center"><img src=".github/assets/editor.png" width="820" alt="The editor, with an arrow and a hidden phone number on a picture"></div>
 
-Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Hide phone numbers and names before you share.
+Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Hide phone numbers and names before you share. Then hold **Drag** and pull the finished picture into any app.
 
 ## Find it later
 
 <div align="center"><img src=".github/assets/gallery.png" width="820" alt="The gallery, with a row of screenshots and Copy, Edit, Show in folder and Delete"></div>
 
-Every screenshot is kept in a gallery on your PC. Pick one or many, then copy, edit, find or delete them. Right-click Blink near the clock and press **Gallery**.
+Every screenshot is kept in a gallery on your PC. Pick one or many, then copy, edit, find or delete them, or drag them into another app. You can drop your own pictures in too.
+
+To open it, press <kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, then <kbd>G</kbd>. You can also press **Gallery** on the small picture in the corner, or right-click Blink near the clock and press **Gallery**.
 
 ## How fast
 
@@ -106,7 +109,7 @@ Most of what you see here comes from **[enquadre](https://github.com/Microck/enq
 |---|---|
 | The fast capture screen and window snapping | <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> and <kbd>Print Screen</kbd> |
 | The whole editor | Freehand, long page, copy words, several, same area button |
-| Reading words from a picture | The small picture: click to paste, drag, paste path |
+| Reading words from a picture | The small picture: click to paste, drag one or a whole pile, paste path |
 | Settings, sounds, colour picker | The gallery |
 | Mac and Linux versions, which we do not build or test | The Windows installer and [blink.wedevit.in](https://blink.wedevit.in) |
 

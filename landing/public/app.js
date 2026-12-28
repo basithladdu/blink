@@ -6,7 +6,7 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const DUR = 420;                       // how long one blink lasts, ms
   let W = 0, H = 0, D = 1, frozen = false, shut = 0, box = null, from = null;
-  let blinkAt = performance.now() + 1600, look = { x: 0, y: 0 }, seen = true, raf = 0, lastFreeze = 0;
+  let blinkAt = performance.now() + 1600, look = { x: 0, y: 0 }, seen = true, raf = 0, lastFreeze = 0, lastBlink = -1e9;
 
   // How far the eyes are shut at a moment: 0 open, 1 shut
   const shutAt = t => { const p = (t - blinkAt) / DUR; return p <= 0 || p >= 1 ? 0 : Math.sin(Math.PI * p); };
@@ -49,7 +49,7 @@
   function tick(t) {
     raf = 0;
     if (frozen || !seen) return;
-    if (t > blinkAt + DUR) blinkAt = t + 1300 + Math.random() * 2600;
+    if (t > blinkAt + DUR) { lastBlink = blinkAt; blinkAt = t + 1300 + Math.random() * 2600; }
     shut = shutAt(t); draw(); run();
   }
   const run = () => { if (!raf && !frozen && seen) raf = requestAnimationFrame(tick); };
@@ -63,8 +63,12 @@
     stage.setAttribute('aria-label', 'Frozen screen. Arrow keys move the box, Shift and arrows resize it, Enter copies, Escape starts again.');
     freezeBtn.hidden = true; done.hidden = false; size.hidden = false;
     const p = Math.round(shut * 100);
-    say.textContent = p >= 90 ? `Perfect. Eyes ${p}% shut. Drag a box, then copy.`
-      : p >= 10 ? `Caught it, ${p}% shut. Drag a box, then copy.`
+    // How long after the blink began the press came. Under 100 ms nobody saw it: a lucky guess.
+    const took = Math.round(t - (t >= blinkAt ? blinkAt : lastBlink)), timed = took >= 100 && took < 1300;
+    const you = `You took ${took} ms. The Blink app opens in 68 ms.`;
+    say.textContent = p >= 90 ? `Perfect, eyes ${p}% shut. ${timed ? you : 'Now drag a box and copy.'}`
+      : p >= 10 ? `Caught it, ${p}% shut. ${timed ? you : 'Now drag a box and copy.'}`
+      : timed ? `Eyes open again. ${you}`
       : 'Eyes open. Copy it anyway, or try again.';
     stage.focus({ preventScroll: true }); draw();
   }

@@ -59,7 +59,7 @@ Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames 
 
 <div align="center"><img src=".github/assets/gallery.png" width="820" alt="The gallery, with a row of screenshots and Copy, Edit, Show in folder and Delete"></div>
 
-Every screenshot is kept in a gallery on your PC. Pick one or many, then copy, edit, find or delete them, or drag them into another app. You can drop your own pictures in too.
+Every screenshot is kept in a gallery on your PC, under **Just now**, **Last hour**, **Earlier today**, **Yesterday** or **Older**. Click a heading to pick everything under it. Pick one or many, then copy, edit, find or delete them, or drag them into another app. You can drop your own pictures in too.
 
 To open it, press <kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, then <kbd>G</kbd>. You can also press **Gallery** on the small picture in the corner, or right-click Blink near the clock and press **Gallery**.
 
@@ -112,6 +112,8 @@ Most of what you see here comes from **[enquadre](https://github.com/Microck/enq
 | Reading words from a picture | The small picture: click to paste, drag one or a whole pile, paste path |
 | Settings, sounds, colour picker | The gallery |
 | Mac and Linux versions, which we do not build or test | The Windows installer and [blink.wedevit.in](https://blink.wedevit.in) |
+
+**Want a feature?** [Ask for it on the website](https://blink.wedevit.in/#wish), no account needed. Can you code? Open a pull request here.
 
 Please report problems with Blink [here](https://github.com/basithladdu/blink/issues), not to enquadre.
 

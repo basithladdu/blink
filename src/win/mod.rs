@@ -284,6 +284,13 @@ fn centered(anchor: POINT, width: i32, height: i32) -> RECT {
     )
 }
 
+/// How long ago today began, by the clock near the tray.
+pub(crate) fn since_midnight() -> std::time::Duration {
+    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+    std::time::Duration::from_secs(u64::from(now.wHour) * 3600 + u64::from(now.wMinute) * 60 + u64::from(now.wSecond))
+}
+
 /// Asks where to save, suggesting a timestamped name in the last folder used. Returns the saved
 /// path.
 fn save(hwnd: HWND, image: &RgbaImage, format: Format) -> Option<PathBuf> {

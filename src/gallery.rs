@@ -1,4 +1,5 @@
-//! The gallery (`Blink --gallery`): every kept screenshot, newest first. Pick one or many, then
+//! The gallery (`Blink --gallery`): every kept screenshot, newest first, grouped by when it was
+//! taken. Pick one, many or a whole group, then
 //! copy, drag, edit, show or delete them. A process of its own, so it costs nothing while closed.
 //! Only small pictures stay in memory; a full screenshot is read, shrunk and dropped again.
 
@@ -8,7 +9,7 @@ use crate::{
 };
 use gpui::prelude::*;
 use gpui::{App, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, Window, div, img, px, rgb, rgba, size};
-use std::{path::{Path, PathBuf}, sync::Arc, time::SystemTime};
+use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 
 /// Pictures shown at first, and added by each Show more.
 const PAGE: usize = 48;
@@ -16,6 +17,7 @@ const PAGE: usize = 48;
 const THUMB: (u32, u32) = (352, 220);
 
 struct Shot {
+    taken: SystemTime,
     path: PathBuf,
     thumb: Option<Arc<gpui::RenderImage>>,
     picked: bool,
@@ -26,6 +28,35 @@ struct Gallery {
     shown: usize,
     keys: FocusHandle,
     say: &'static str,
+    /// The groups on screen, to notice when time moves a picture into the next one.
+    groups: Vec<(&'static str, usize)>,
+}
+
+/// Which group a picture belongs to, from how old it is and how long ago today began.
+fn group(age: Duration, today: Duration) -> &'static str {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    match age {
+        _ if age < Duration::from_secs(10 * 60) => "Just now",
+        _ if age < Duration::from_secs(60 * 60) => "Last hour",
+        _ if age <= today => "Earlier today",
+        _ if age <= today + DAY => "Yesterday",
+        _ => "Older",
+    }
+}
+
+/// Each group with how many pictures it holds. Newest first, so a group is one unbroken run.
+fn groups(shots: &[Shot]) -> Vec<(&'static str, usize)> {
+    let today = crate::win::since_midnight();
+    let mut found: Vec<(&'static str, usize)> = Vec::new();
+    for shot in shots {
+        // A date in the future counts as now.
+        let name = group(shot.taken.elapsed().unwrap_or_default(), today);
+        match found.last_mut() {
+            Some((last, count)) if *last == name => *count += 1,
+            _ => found.push((name, 1)),
+        }
+    }
+    found
 }
 
 fn is_picture(path: &Path) -> bool {
@@ -54,7 +85,7 @@ fn add(from: &Path, folder: &Path) -> std::io::Result<()> {
 }
 
 /// Pictures in `folder`, newest first.
-fn pictures(folder: &Path) -> Vec<PathBuf> {
+fn pictures(folder: &Path) -> Vec<(SystemTime, PathBuf)> {
     let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -63,16 +94,17 @@ fn pictures(folder: &Path) -> Vec<PathBuf> {
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .collect();
     found.sort_by(|a, b| b.cmp(a));
-    found.into_iter().map(|(_, path)| path).collect()
+    found
 }
 
 impl Gallery {
     fn new(cx: &mut Context<Self>) -> Self {
         let shots = pictures(&settings::gallery_folder())
             .into_iter()
-            .map(|path| Shot { path, thumb: None, picked: false })
-            .collect();
-        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "" };
+            .map(|(taken, path)| Shot { taken, path, thumb: None, picked: false })
+            .collect::<Vec<_>>();
+        let groups = groups(&shots);
+        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "", groups };
         gallery.more(cx);
         // New screenshots show up while it is open.
         cx.spawn(async move |this, cx| {
@@ -89,8 +121,14 @@ impl Gallery {
     }
 
     /// Shows what the folder holds `now`, keeping the picks and the pictures already read.
-    fn refresh(&mut self, now: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if now.iter().eq(self.shots.iter().map(|shot| &shot.path)) {
+    fn refresh(&mut self, now: Vec<(SystemTime, PathBuf)>, cx: &mut Context<Self>) {
+        if now.iter().map(|(taken, path)| (taken, path)).eq(self.shots.iter().map(|shot| (&shot.taken, &shot.path))) {
+            // Nothing new, but a picture may have grown older than its group.
+            let groups = groups(&self.shots);
+            if groups != self.groups {
+                self.groups = groups;
+                cx.notify();
+            }
             return;
         }
         let seen = self.shown;
@@ -98,8 +136,12 @@ impl Gallery {
             std::mem::take(&mut self.shots).into_iter().map(|shot| (shot.path.clone(), shot)).collect();
         self.shots = now
             .into_iter()
-            .map(|path| old.remove(&path).unwrap_or(Shot { path, thumb: None, picked: false }))
+            .map(|(taken, path)| match old.remove(&path) {
+                Some(shot) => Shot { taken, ..shot },
+                None => Shot { taken, path, thumb: None, picked: false },
+            })
             .collect();
+        self.groups = groups(&self.shots);
         self.shown = seen.max(PAGE).min(self.shots.len());
         let unread = self.shots[..self.shown].iter().filter(|shot| shot.thumb.is_none()).map(|shot| shot.path.clone()).collect();
         self.read(unread, cx);
@@ -166,7 +208,14 @@ impl Gallery {
     /// Keeps a copy of the pictures dropped on the window.
     fn dropped(&mut self, paths: &gpui::ExternalPaths, cx: &mut Context<Self>) {
         let folder = settings::gallery_folder();
-        let new: Vec<_> = paths.paths().iter().filter(|path| path.parent() != Some(&*folder)).cloned().collect();
+        // The editor keeps its own picture here when it is dragged out, so a second copy is not needed.
+        let kept = settings::load().keep;
+        let new: Vec<_> = paths
+            .paths()
+            .iter()
+            .filter(|path| path.parent() != Some(&*folder) && !(kept && crate::win::dragged(path)))
+            .cloned()
+            .collect();
         if new.is_empty() {
             return;
         }
@@ -189,6 +238,17 @@ impl Gallery {
 
     fn picked(&self) -> Vec<PathBuf> {
         self.shots.iter().filter(|shot| shot.picked).map(|shot| shot.path.clone()).collect()
+    }
+
+    /// Picks the pictures `from..to`, or lets them go when all of them are picked already.
+    fn pick_group(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.say = "";
+        let to = to.min(self.shown);
+        if let Some(shots) = self.shots.get_mut(from..to) {
+            let on = !shots.iter().all(|shot| shot.picked);
+            shots.iter_mut().for_each(|shot| shot.picked = on);
+        }
+        cx.notify();
     }
 
     fn pick_all(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -236,6 +296,7 @@ impl Gallery {
             let before = this.shots.len();
             this.shots.retain(|shot| shot.path.exists());
             this.shown = this.shown.saturating_sub(before - this.shots.len());
+            this.groups = groups(&this.shots);
             this.say = if moved { "Moved to the Recycle Bin." } else { "Could not delete." };
         });
     }
@@ -307,7 +368,7 @@ impl Render for Gallery {
             .child(div().flex_1())
             .child(div().text_size(px(13.)).text_color(rgb(QUIET)).child(status));
 
-        let tiles = self.shots.iter().take(self.shown).enumerate().map(|(i, shot)| {
+        let mut tiles = self.shots.iter().take(self.shown).enumerate().map(|(i, shot)| {
             div()
                 .id(i)
                 .w(px(184.))
@@ -346,6 +407,30 @@ impl Render for Gallery {
                     tile.child(img(thumb).w(px(176.)).h(px(110.)).object_fit(gpui::ObjectFit::ScaleDown))
                 })
         });
+        let mut from = 0;
+        let mut sections = Vec::new();
+        for (n, &(name, count)) in self.groups.iter().enumerate() {
+            let row: Vec<_> = tiles.by_ref().take(count).collect();
+            if row.is_empty() {
+                break;
+            }
+            let (first, last) = (from, from + count);
+            from = last;
+            let title = div()
+                .id(("group", n))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .w_full()
+                .pt(px(if n == 0 { 2. } else { 18. }))
+                .pb(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(ACCENT)))
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(name))
+                .child(div().text_size(px(13.)).text_color(rgb(QUIET)).child(count.to_string()))
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_group(first, last, cx)));
+            sections.push(div().child(title).child(div().flex().flex_wrap().gap(px(10.)).children(row)));
+        }
         let left = self.shots.len() - self.shown;
         let grid = div()
             .id("grid")
@@ -354,7 +439,7 @@ impl Render for Gallery {
             .overflow_y_scroll()
             .px(px(12.))
             .pb(px(12.))
-            .child(div().flex().flex_wrap().gap(px(10.)).children(tiles))
+            .children(sections)
             .when(left > 0, |grid| {
                 grid.child(div().flex().justify_center().pt(px(14.)).child(
                     Self::button("more", format!("Show more ({left})"), true, false)
@@ -412,7 +497,7 @@ fn lists_only_pictures_newest_first() {
         let file = std::fs::File::create(dir.path().join(name)).unwrap();
         file.set_modified(SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
     }
-    let names: Vec<_> = pictures(dir.path()).iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+    let names: Vec<_> = pictures(dir.path()).iter().map(|(_, p)| p.file_name().unwrap().to_owned()).collect();
     assert_eq!(names, ["new.PNG", "mid.webp", "old.png"]);
     assert!(pictures(&dir.path().join("missing")).is_empty());
 
@@ -421,9 +506,31 @@ fn lists_only_pictures_newest_first() {
     let from = dir.path().join("old.png");
     add(&from, &folder).unwrap();
     add(&from, &folder).unwrap();
-    let mut names: Vec<_> = pictures(&folder).iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+    let mut names: Vec<_> = pictures(&folder).iter().map(|(_, p)| p.file_name().unwrap().to_owned()).collect();
     names.sort();
     assert_eq!(names, ["old (2).png", "old.png"]);
     let age = std::fs::metadata(folder.join("old.png")).unwrap().modified().unwrap().elapsed().unwrap();
     assert!(age.as_secs() < 30);
+}
+
+#[test]
+fn groups_by_when_it_was_taken() {
+    let minutes = |n: u64| Duration::from_secs(n * 60);
+    // At three in the afternoon.
+    let today = minutes(15 * 60);
+    for (age, name) in [
+        (0, "Just now"), (9, "Just now"), (10, "Last hour"), (59, "Last hour"), (60, "Earlier today"),
+        (15 * 60, "Earlier today"), (15 * 60 + 1, "Yesterday"), (39 * 60, "Yesterday"), (39 * 60 + 1, "Older"),
+    ] {
+        assert_eq!(group(minutes(age), today), name, "{age} minutes");
+    }
+    // Just after midnight the last minutes still come first, then yesterday.
+    assert_eq!(group(minutes(8), minutes(5)), "Just now");
+    assert_eq!(group(minutes(30), minutes(5)), "Last hour");
+    assert_eq!(group(minutes(61), minutes(5)), "Yesterday");
+
+    let shot = |age| Shot { taken: SystemTime::now() - minutes(age), path: PathBuf::new(), thumb: None, picked: false };
+    let days = 24 * 60;
+    let found = groups(&[shot(0), shot(1), shot(20), shot(3 * days), shot(9 * days)]);
+    assert_eq!(found, [("Just now", 2), ("Last hour", 1), ("Older", 2)]);
 }

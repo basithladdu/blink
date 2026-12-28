@@ -89,6 +89,8 @@ impl SettingsView {
             (saved.dock_icon != before_dock, !before_sound && saved.sound)
         });
         self.saved = settings::load();
+        #[cfg(windows)]
+        crate::win::tell_tray();
         if let Ok((dock_changed, sound_enabled)) = changed {
             if sound_enabled {
                 crate::sound::play_now(crate::sound::Cue::Done);

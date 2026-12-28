@@ -46,6 +46,21 @@ pub(super) fn take_keys(on: bool) {
     });
 }
 
+/// Whether a hotkey stands for Win+Shift+S or Print Screen.
+pub(super) fn is_taken(id: i32) -> bool {
+    TAKEN_HOTKEYS.iter().any(|(taken, _)| *taken == id)
+}
+
+/// The settings or welcome window saved a change: the tray, another process, uses it at once.
+pub(crate) fn tell_tray() {
+    unsafe {
+        let tray = FindWindowW(CLASS, w!("Blink"));
+        if !tray.is_null() {
+            PostMessageW(tray, SETTINGS_SAVED, 0, 0);
+        }
+    }
+}
+
 unsafe extern "system" fn keys_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     /// The key whose press was taken, so its repeats and release are taken too.
     static TAKEN: AtomicU32 = AtomicU32::new(0);
@@ -123,6 +138,7 @@ fn register_quick(main: (u32, u32)) -> Option<String> {
 }
 
 /// Releases every shortcut on the first shortcut-editing window, so existing keys can be chosen.
+/// Win+Shift+S and Print Screen stay: people try them while the welcome window is still open.
 pub(super) fn begin_shortcut_edit() {
     let Some(tray) = APP.with(|app| {
         let mut app = app.borrow_mut();
@@ -134,7 +150,6 @@ pub(super) fn begin_shortcut_edit() {
     }) else {
         return;
     };
-    take_keys(false);
     unsafe {
         UnregisterHotKey(tray, MAIN_HOTKEY);
         UnregisterHotKey(tray, COPY_HOTKEY);

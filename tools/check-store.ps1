@@ -15,7 +15,7 @@ $plain = "$Shots\Blink-Store-unsigned.msix"
 $signed = "$env:TEMP\Blink-test.msix"
 Copy-Item $plain $signed
 $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Blink test' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-Export-Certificate $cert -FilePath "$env:TEMP\blink.cer" | Out-Null
+Export-Certificate -Cert $cert -FilePath "$env:TEMP\blink.cer" | Out-Null
 Import-Certificate "$env:TEMP\blink.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
 & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $signed
@@ -31,8 +31,11 @@ Check 'app is running' ([bool](Get-Process Blink -EA 0))
 & $try do key:91+16+83 need:Blink
 Check 'Win+Shift+S is left to Windows until switched on' ($LASTEXITCODE -ne 0)
 & $try do key:27 wait:800
-Shot 'store-2-before-done'
-Get-Process Blink -EA 0 | Where-Object MainWindowTitle | ForEach-Object { $_.CloseMainWindow() | Out-Null }; Start-Sleep 3
+# The first switch of the welcome window, on a 1024 x 768 screen.
+& $try do "under:692,344,Blink" click:692,344 wait:800 "shot:$Shots\store-2-switched-on.png" key:91+16+83 need:Blink wait:300 key:27 wait:800
+Check 'Win+Shift+S opens Blink once switched on' ($LASTEXITCODE -eq 0)
+& $try do "under:692,424,Blink" click:692,424 wait:2500 "shot:$Shots\store-2b-login-on.png"
+& $try do "under:692,424,Blink" click:692,424 wait:1500 "front:Blink" key:13 wait:2500
 $pictures = "$env:USERPROFILE\Pictures\Blink"
 $before = @(Get-ChildItem $pictures -EA 0).Count
 & $try do key:17+44 need:Blink wait:400 drag:200,200,500,380 wait:400 "shot:$Shots\store-3-box.png" key:13 wait:2500 "shot:$Shots\store-4-after.png"

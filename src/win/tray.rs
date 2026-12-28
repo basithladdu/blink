@@ -699,9 +699,7 @@ pub(super) fn init_tray() -> bool {
             let app = app.borrow();
             (app.capture_settings.shortcut.unwrap_or(DEFAULT_KEY), app.capture_settings.onboarded)
         });
-        if onboarded {
-            take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
-        }
+        take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
         if !onboarded {
             // First launch: the welcome window sets the shortcut (and registers it on close).
             register(key);

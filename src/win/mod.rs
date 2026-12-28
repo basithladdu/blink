@@ -11,7 +11,7 @@ mod shortcut;
 mod thumb;
 mod tray;
 
-pub(crate) use shortcut::{DEFAULT_KEY, forward_print_screen, shortcut_name};
+pub(crate) use shortcut::{DEFAULT_KEY, forward_print_screen, shortcut_name, tell_tray};
 pub(crate) use editor::editor_hwnd;
 pub(crate) use tray::{set_start_with_windows, starts_with_windows};
 
@@ -79,6 +79,8 @@ const LONG_DONE: u32 = WM_APP + 8;
 const THUMB_BACK: u32 = WM_APP + 9;
 /// A recording is saved, or could not be.
 const REC_DONE: u32 = WM_APP + 10;
+/// The settings or welcome window saved a change.
+const SETTINGS_SAVED: u32 = WM_APP + 11;
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
 
 #[derive(Clone)]
@@ -553,10 +555,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             match msg {
                 WM_HOTKEY => {
-                    if APP.with(|app| app.borrow().shortcut_windows == 0) {
+                    if is_taken(wp as i32) || APP.with(|app| app.borrow().shortcut_windows == 0) {
                         crate::trace("hotkey-received");
                         start_capture(trigger_of(wp as i32));
                     }
+                    return 0;
+                }
+                SETTINGS_SAVED => {
+                    refresh_capture_settings();
+                    take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
                     return 0;
                 }
                 SETTINGS_CLOSED => {

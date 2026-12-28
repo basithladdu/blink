@@ -24,6 +24,8 @@ enum Shortcuts {
 }
 
 struct Welcome {
+    /// Holds the keyboard, so Enter presses Done.
+    keys: gpui::FocusHandle,
     shortcuts: Shortcuts,
     /// The field the settings window uses too.
     shortcut: Entity<CaptureShortcut>,
@@ -174,6 +176,7 @@ impl Render for Welcome {
                     this.takeover_flips += 1;
                     let on = this.takeover;
                     let _ = settings::update(|s| s.takeover = on);
+                    crate::win::tell_tray();
                     cx.notify();
                 }))
                 .child("Use Win + Shift + S and Print Screen")
@@ -222,6 +225,12 @@ impl Render for Welcome {
 
         let place = if cfg!(target_os = "macos") { "menu bar ↗" } else { "tray ↘" };
         div()
+            .track_focus(&self.keys)
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, _| {
+                if event.keystroke.key == "enter" && this.keys.is_focused(window) {
+                    window.remove_window();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -258,7 +267,10 @@ impl Render for Welcome {
 pub fn run() {
     let _ = settings::update(|s| s.onboarded = true);
     // The switch starts on: a tray app that is gone after a restart looks broken.
-    set_start_at_login(true);
+    // In a Store app only the person may turn it on.
+    if crate::store::family().is_none() {
+        set_start_at_login(true);
+    }
     #[cfg(target_os = "linux")]
     let shortcuts = if crate::wayland::is_session() { Shortcuts::Command } else { Shortcuts::Global };
     #[cfg(not(target_os = "linux"))]
@@ -286,9 +298,10 @@ pub fn run() {
         let _ = cx.open_window(options, |window, cx| {
             #[cfg(windows)]
             crate::win::forward_print_screen(window, cx);
-            #[cfg(not(windows))]
-            let _ = window;
+            let keys = cx.focus_handle();
+            window.focus(&keys);
             cx.new(|cx| Welcome {
+                keys,
                 shortcuts,
                 shortcut: cx.new(CaptureShortcut::new),
                 login: start_at_login(),

@@ -22,7 +22,10 @@ Check 'app is installed' (Test-Path "$app\Blink.exe")
 Check 'listed in Windows apps' (Test-Path $key)
 Check 'start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Blink.lnk")
 Check 'app is running' ([bool](Get-Process Blink -EA 0))
-& $try do key:13 wait:2500; Shot '4-after-welcome'
+& $try do key:91+16+83 need:Blink wait:300 key:27 wait:800
+Check 'Win+Shift+S opens Blink while the welcome window is open' ($LASTEXITCODE -eq 0)
+& $try do "front:Blink" key:13 wait:2500; Shot '4-after-welcome'
+Check 'Enter pressed Done' (@(Get-Process Blink).Count -eq 1)
 Get-ChildItem "$env:LOCALAPPDATA\Blink" -EA 0 | ForEach-Object { $_.Name; Get-Content $_.FullName }
 
 & $try do key:91+16+83 need:Blink wait:400 drag:200,200,500,380 wait:300 key:65 wait:200 drag:560,200,800,420 wait:300 "shot:$Shots\5-two-boxes.png" key:13 wait:1200

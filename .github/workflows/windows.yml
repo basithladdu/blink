@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version: { description: Version, required: true }
+      pictures: { description: Take the Store pictures instead, type: boolean, default: false }
 permissions:
   contents: write # only this can read a draft release
 jobs:
@@ -17,12 +18,17 @@ jobs:
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh release download check -D files && ls -l files
+      - name: Store pictures
+        if: inputs.pictures
+        shell: pwsh
+        run: Expand-Archive files/samples.zip samples; tools/store-pictures.ps1 -Setup files/Blink-Setup.exe -Samples samples -Shots shots
       - name: Install, use, uninstall
+        if: ${{ !inputs.pictures }}
         env: { RECORD_AT: '726,40' } # the machine's screen is 1024 x 768
         shell: pwsh
         run: tools/check-install.ps1 -Setup files/Blink-Setup.exe -Shots shots
       - name: Store package
-        if: always()
+        if: ${{ always() && !inputs.pictures }}
         shell: pwsh
         env: { VERSION: '${{ inputs.version }}' }
         run: tools/check-store.ps1 -Exe files/Blink.exe -Version $env:VERSION -Shots shots

@@ -9,6 +9,9 @@ $try = Join-Path $env:TEMP 'try.exe'
 $script:bad = 0
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "WRONG $what"; $script:bad++ } }
 function Shot($name) { & $try do "shot:$Shots\$name.png" }
+# Waits for a window, puts it on top in a known place and clicks its title bar, as a person would.
+function Show($title, $x, $y) { foreach ($i in 1..15) { & $try do "top:$x,$y,$title" "under:$($x+150),$($y+12),$title" "click:$($x+150),$($y+12)" wait:500 | Out-Null; if (-not $LASTEXITCODE) { return } }; "no window $title" }
+& $try do key:91+77 wait:1000
 
 $plain = "$Shots\Blink-Store-unsigned.msix"
 & "$PSScriptRoot\..\packaging\windows\store\pack.ps1" -Exe $Exe -Out $plain -Version $Version
@@ -26,11 +29,12 @@ Add-AppxPackage $signed
 $package = Get-AppxPackage WEDEVIT.BlinkTest
 Check 'package is installed' ([bool]$package)
 $data = "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)"
-Start-Process "shell:AppsFolder\$($package.PackageFamilyName)!Blink"; Start-Sleep 8; Shot 'store-1-welcome'
+Start-Process "shell:AppsFolder\$($package.PackageFamilyName)!Blink"; Start-Sleep 4; Show 'Blink' 292 230; Shot 'store-1-welcome'
 Check 'app is running' ([bool](Get-Process Blink -EA 0))
 & $try do key:91+16+83 need:Blink
 Check 'Win+Shift+S is left to Windows until switched on' ($LASTEXITCODE -ne 0)
 & $try do key:27 wait:800
+Show 'Blink' 292 230
 # The first switch of the welcome window, on a 1024 x 768 screen.
 & $try do "under:692,344,Blink" click:692,344 wait:800 "shot:$Shots\store-2-switched-on.png" key:91+16+83 need:Blink wait:300 key:27 wait:800
 Check 'Win+Shift+S opens Blink once switched on' ($LASTEXITCODE -eq 0)

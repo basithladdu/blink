@@ -15,9 +15,12 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blink'
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $pictures = "$env:USERPROFILE\Pictures\Blink"
 
-Start-Process $Setup; Start-Sleep 4; Shot '1-install'
-& $try do key:13 wait:5000; Shot '2-ready'
-& $try do key:13 wait:5000; Shot '3-welcome'
+# Waits for a window, puts it on top in a known place and clicks its title bar, as a person would.
+function Show($title, $x, $y) { foreach ($i in 1..15) { & $try do "top:$x,$y,$title" "under:$($x+150),$($y+12),$title" "click:$($x+150),$($y+12)" wait:500 | Out-Null; if (-not $LASTEXITCODE) { return } }; "no window $title" }
+& $try do key:91+77 wait:1000
+Start-Process $Setup; Show 'Blink Setup' 263 166; Shot '1-install'
+& $try do key:13 wait:6000; Shot '2-ready'
+& $try do key:13 wait:3000; Show 'Blink' 292 230; Shot '3-welcome'
 Check 'app is installed' (Test-Path "$app\Blink.exe")
 Check 'listed in Windows apps' (Test-Path $key)
 Check 'start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Blink.lnk")
@@ -39,7 +42,7 @@ Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 Check 'a GIF was recorded' (@(Get-ChildItem $pictures -Filter *.gif -EA 0).Count -eq 1)
 Remove-Item "$pictures\*.gif" -EA 0
 
-Start-Process "$app\Uninstall.exe"; Start-Sleep 4; Shot '6-remove'
+Start-Process "$app\Uninstall.exe"; Show 'Blink Uninstall' 263 166; Shot '6-remove'
 & $try do key:13 wait:5000; Shot '7-removed'
 & $try do key:13 wait:2000
 Check 'app is stopped' (-not (Get-Process Blink -EA 0))

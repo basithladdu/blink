@@ -173,3 +173,12 @@ details p{padding:0 4px 18px 40px}
 .three figcaption{margin-top:12px}
 .three b{display:block;font-size:1.2rem;margin-bottom:2px}
 @media (max-width:760px){.three{grid-template-columns:minmax(0,1fr);max-width:460px}}
+
+/* the race, and what they do while they wait */
+.race dd img{flex:none;margin-left:-4px}
+.race{--far:min(66%,calc(100% - 130px))}
+.race .slow{width:var(--far)}.race .fast{width:calc(var(--far)*68/530)}
+h3+p{margin-bottom:16px}
+.tale{font-weight:700;font-size:1.15rem;min-height:3.2em;margin:4px 0 6px}
+.words.last{padding-top:8px}
+.last>.more{margin-top:0}

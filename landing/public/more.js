@@ -3,13 +3,28 @@
   const $ = id => document.getElementById(id);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  // The measured times, five times slower.
-  const run = $('run'), race = $('race');
-  const go = () => [['.fast', 68], ['.slow', 530]].forEach(([bar, ms]) => {
-    const i = race.querySelector(bar), b = i.nextElementSibling;
-    i.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: ms * 5, easing: 'linear' });
-    b.animate([{ opacity: 0 }, { opacity: 0, offset: .97 }, { opacity: 1 }], { duration: ms * 5 });
-  });
+  // The measured times, ten times slower, and what each of them is doing meanwhile.
+  const run = $('run'), race = $('race'), tale = $('tale'), SLOW = 10, end = tale.textContent;
+  const lines = [
+    [0, 'They are off! The Snipping Tool is still tying its shoes.'],
+    [68, 'Blink has finished. The Snipping Tool went back for its scissors.'],
+    [230, 'Blink is making tea. The Snipping Tool is asking for directions.'],
+    [390, 'Blink has poured the tea. The Snipping Tool can smell it from here.'],
+    [530, end],
+  ];
+  let later = [];
+  const go = () => {
+    later.forEach(clearTimeout);
+    later = lines.map(([ms, line]) => setTimeout(() => { tale.textContent = line; }, ms * SLOW));
+    [['.fast', 68], ['.slow', 530]].forEach(([bar, ms]) => {
+      const i = race.querySelector(bar), who = i.nextElementSibling, b = who.nextElementSibling;
+      const time = { duration: ms * SLOW, easing: 'linear' };
+      i.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], time);
+      who.animate([{ translate: `-${i.offsetWidth}px` }, { translate: '0px' }], time);
+      who.animate([{ rotate: '-9deg' }, { rotate: '9deg' }], { duration: 170, iterations: ms * SLOW / 170, direction: 'alternate' });
+      b.animate([{ opacity: 0 }, { opacity: 0, offset: .97 }, { opacity: 1 }], { duration: ms * SLOW });
+    });
+  };
   if (!calm.matches && race.animate) {
     run.hidden = false; run.addEventListener('click', go);
     new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); go(); } }, { threshold: 1 }).observe(race);

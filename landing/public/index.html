@@ -60,6 +60,26 @@
   <p><a class="hub" href="https://github.com/basithladdu/blink" target="_blank" rel="noopener noreferrer"><img src="/logos/github.svg" width="24" height="24" alt="">See the code on GitHub</a></p>
 </section>
 
+<section class="words" aria-labelledby="fast-h">
+  <h2 id="fast-h">Blink opens so fast that it has to wait for the Snipping Tool</h2>
+  <p>We pressed Win + Shift + S ten times for each tool and timed how long the capture screen took to appear. The Snipping Tool was in no hurry.</p>
+  <dl class="race" id="race">
+    <dt>Blink</dt><dd><i class="fast"></i><img src="/icon.svg" width="30" height="30" alt=""><b>68 ms</b></dd>
+    <dt>Snipping Tool</dt><dd><i class="slow"></i><img src="/logos/snipping-tool.png" width="30" height="30" alt=""><b>530 ms</b></dd>
+  </dl>
+  <p class="tale" id="tale">Blink finished first and made tea for everyone. The Snipping Tool is here now, and the tea is cold.</p>
+  <p class="again"><button id="run" hidden>Give the Snipping Tool another chance</button><span class="small">Shown 10 times slower than real, or you would miss Blink.</span></p>
+
+  <h3>All ten tries, one dot each</h3>
+  <p>Blink's slowest try still beat the Snipping Tool's fastest one, so the two rows of dots never got to meet.</p>
+  <div class="tries" role="img" aria-label="Blink's ten tries took between 58 and 95 milliseconds. The Snipping Tool's took between 403 and 715.">
+    <p><b>Blink</b>, from 58 to 95 ms</p><svg class="dots" viewBox="0 0 750 34" aria-hidden="true"><path d="M0 17h750"/><circle cx="95" cy="17" r="9"/><circle cx="58" cy="17" r="9"/><circle cx="73" cy="17" r="9"/><circle cx="58" cy="17" r="9"/><circle cx="59" cy="17" r="9"/><circle cx="63" cy="17" r="9"/><circle cx="76" cy="17" r="9"/><circle cx="61" cy="17" r="9"/><circle cx="73" cy="17" r="9"/><circle cx="59" cy="17" r="9"/></svg>
+    <p><b>Snipping Tool</b>, from 403 to 715 ms</p><svg class="dots" viewBox="0 0 750 34" aria-hidden="true"><path d="M0 17h750"/><circle cx="715" cy="17" r="9"/><circle cx="502" cy="17" r="9"/><circle cx="502" cy="17" r="9"/><circle cx="496" cy="17" r="9"/><circle cx="522" cy="17" r="9"/><circle cx="505" cy="17" r="9"/><circle cx="552" cy="17" r="9"/><circle cx="592" cy="17" r="9"/><circle cx="510" cy="17" r="9"/><circle cx="403" cy="17" r="9"/></svg>
+    <p class="axis"><span>0 ms</span><span>750 ms</span></p>
+  </div>
+  <p class="small">Windows 11 laptop, AMD Ryzen 5 6600H, 16 GB memory, 27 December 2026. Your computer will give other numbers. <a href="https://github.com/basithladdu/blink/blob/blink/BENCHMARKS.md#try-it-on-your-computer" target="_blank" rel="noopener noreferrer">Run the same test on your computer</a>.</p>
+</section>
+
 <section class="words" id="install" tabindex="-1">
   <h2>Install it</h2>
   <ol>
@@ -89,22 +109,6 @@
 </section>
 
 <section class="words last">
-  <h2>How fast it opens</h2>
-  <p>We pressed Win + Shift + S ten times for each tool and timed how long the capture screen took to appear.</p>
-  <dl class="race" id="race">
-    <dt>Blink</dt><dd><i class="fast"></i><b>68 ms</b></dd>
-    <dt>Snipping Tool</dt><dd><i class="slow"></i><b>530 ms</b></dd>
-  </dl>
-  <p class="again"><button id="run" hidden>Race them again</button><span class="small">Shown 5 times slower than real, so you can see it.</span></p>
-
-  <h3>All ten tries, one dot each</h3>
-  <div class="tries" role="img" aria-label="Blink's ten tries took between 58 and 95 milliseconds. The Snipping Tool's took between 403 and 715.">
-    <p><b>Blink</b>, from 58 to 95 ms</p><svg class="dots" viewBox="0 0 750 34" aria-hidden="true"><path d="M0 17h750"/><circle cx="95" cy="17" r="9"/><circle cx="58" cy="17" r="9"/><circle cx="73" cy="17" r="9"/><circle cx="58" cy="17" r="9"/><circle cx="59" cy="17" r="9"/><circle cx="63" cy="17" r="9"/><circle cx="76" cy="17" r="9"/><circle cx="61" cy="17" r="9"/><circle cx="73" cy="17" r="9"/><circle cx="59" cy="17" r="9"/></svg>
-    <p><b>Snipping Tool</b>, from 403 to 715 ms</p><svg class="dots" viewBox="0 0 750 34" aria-hidden="true"><path d="M0 17h750"/><circle cx="715" cy="17" r="9"/><circle cx="502" cy="17" r="9"/><circle cx="502" cy="17" r="9"/><circle cx="496" cy="17" r="9"/><circle cx="522" cy="17" r="9"/><circle cx="505" cy="17" r="9"/><circle cx="552" cy="17" r="9"/><circle cx="592" cy="17" r="9"/><circle cx="510" cy="17" r="9"/><circle cx="403" cy="17" r="9"/></svg>
-    <p class="axis"><span>0 ms</span><span>750 ms</span></p>
-  </div>
-  <p class="small">Windows 11 laptop, AMD Ryzen 5 6600H, 16 GB memory, 27 December 2026. Your computer will give other numbers. <a href="https://github.com/basithladdu/blink/blob/blink/BENCHMARKS.md#try-it-on-your-computer" target="_blank" rel="noopener noreferrer">Run the same test on your computer</a>.</p>
-
   <div class="more">
     <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="6" width="19" height="12.500" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M8 14.500h8"/></svg>Use your own keys</summary><p>Right-click Blink near the clock, press <b>Change keys</b>, then <b>Change</b>. Press the keys you want.</p></details>
     <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500 7 20h10l1-13.500M10 10.500v5.500M14 10.500v5.500"/></svg>Uninstall it</summary><p>Open Windows Settings, then Apps, then Installed apps. Find Blink and press Uninstall. Win + Shift + S opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.</p></details>

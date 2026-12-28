@@ -193,3 +193,9 @@ h3+p{margin-bottom:16px}
 @keyframes glint{to{transform:translate(1.500px,-2px)}}
 @keyframes tear{0%,35%{transform:translateY(-12px);opacity:0}50%{transform:none;opacity:1}85%{transform:translateY(14px);opacity:1}100%{transform:translateY(22px);opacity:0}}
 }
+.smile,.give:has(.cof:hover,.cof:focus-visible) :is(.pout,.tear){display:none}
+.give:has(.cof:hover,.cof:focus-visible) .smile{display:inline}
+.give:has(.cof:hover,.cof:focus-visible) .lid{transform:translateY(-24px)}
+.give:has(.cof:hover,.cof:focus-visible) .water{transform:translateY(24px)}
+.give:not(:has(.cof:hover)):has(.later:hover,.later:focus-visible) .water{transform:translateY(-15px)}
+@media (prefers-reduced-motion:no-preference){.lid,.water{transition:transform .25s ease-out}}

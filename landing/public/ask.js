@@ -5,10 +5,16 @@
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
   const ask = document.getElementById('ask'), hire = document.getElementById('hire'), day = new Date().toDateString();
   const met = read('blink-met');
-  // First visit: follow me. On another day: the software one.
+  // First visit: the coffee. On another day: the software one.
   const next = !met ? ask : !read('blink-hired') && met !== day ? hire : null;
   const show = d => { put(d === ask ? 'blink-met' : 'blink-hired', day); d.showModal(); };
   for (const d of [ask, hire]) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  // We cannot see a payment. Someone who opens the coffee page is thanked, and never asked again here.
+  document.addEventListener('click', e => {
+    if (!e.target.closest('a[href*="buymeacoffee.com"]')) return;
+    put('blink-met', day);
+    ask.querySelector('.give').hidden = true; ask.querySelector('.thanks').hidden = false;
+  });
   if (next) {
     let s = 0;
     const timer = setInterval(() => {
@@ -17,7 +23,9 @@
       const half = scrollY > 200 && (scrollY + innerHeight) * 2 > document.documentElement.scrollHeight;
       if (next === hire ? s < 60 : s < 30 && !(s >= 10 && half)) return;
       if (document.querySelector('.frozen')) return;      // busy with a screenshot
-      clearInterval(timer); show(next);
+      clearInterval(timer);
+      if (next === ask && read('blink-met')) return;   // already on the coffee page, or asked in another tab
+      show(next);
     }, 1000);
   }
 })();

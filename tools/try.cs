@@ -164,6 +164,12 @@ static class Try {
                 SetCursorPos(cx, cy); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(150);
                 if (cx < best.L || cx > best.R || cy > best.B) return 1;
                 if (u[0] != "0") { mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+            } else if (s[0] == "hold") {     // a drag that does not let go, until drop
+                var n = Array.ConvertAll(s[1].Split(','), int.Parse);
+                SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+                for (int k = 1; k <= 20; k++) { SetCursorPos(n[0] + (n[2] - n[0]) * k / 20, n[1] + (n[3] - n[1]) * k / 20); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(15); }
+            } else if (s[0] == "drop") {
+                mouse_event(4, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "hover") {
                 var n = Array.ConvertAll(s[1].Split(','), int.Parse); SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "rclick") {

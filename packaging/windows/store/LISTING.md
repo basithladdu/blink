@@ -104,3 +104,13 @@ No account or server is needed.
 ## Pictures
 
 In order, 1920 x 1080 PNG, with a caption each.
+
+1. `1-drag-a-box.png`: The screen freezes. Drag a box around the part you want.
+2. `2-ready-to-paste.png`: The screenshot is already copied. Click the small picture to paste it, or drag it into any app.
+3. `3-draw-on-it.png`: Draw arrows and boxes, write on it, or cover a part.
+4. `4-hide-private-details.png`: Cover emails, phone numbers, passwords and keys in one click. Check the picture before you share it.
+5. `5-gallery.png`: Find every screenshot and recording again in the gallery.
+6. `6-record.png`: Record a part of the screen as a video or a GIF, without sound.
+7. `7-tools.png`: Pick a window, a full screen, a long page, the words in a picture, or several boxes at once.
+
+`tools/store-pictures.ps1` takes them again on a clean Windows machine, over made-up content.

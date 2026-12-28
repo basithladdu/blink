@@ -597,6 +597,15 @@ fn status_error(status: u32) -> String {
 
 #[cfg(windows)]
 fn fetch_latest_release_json() -> Result<String, String> {
+    match https(MANIFEST_HOST, MANIFEST_PATH, None, MAX_RESPONSE_BYTES)? {
+        (200, body) => Ok(body),
+        (status, _) => Err(status_error(status)),
+    }
+}
+
+/// Asks `host` for `path`, or sends it `post` as plain text. Gives the status and the answer.
+#[cfg(windows)]
+pub(crate) fn https(host: &str, path: &str, post: Option<&[u8]>, most: usize) -> Result<(u32, String), String> {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Networking::WinHttp::*;
@@ -621,17 +630,17 @@ fn fetch_latest_release_json() -> Result<String, String> {
     }
     unsafe { WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 15_000) };
 
-    let host = wide(MANIFEST_HOST);
+    let host = wide(host);
     let connect = Handle(unsafe { WinHttpConnect(session.0, host.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0) });
     if connect.0.is_null() {
         return Err("Could not connect to the update server.".to_owned());
     }
-    let path = wide(MANIFEST_PATH);
+    let path = wide(path);
 
     let request = Handle(unsafe {
         WinHttpOpenRequest(
             connect.0,
-            w!("GET"),
+            if post.is_some() { w!("POST") } else { w!("GET") },
             path.as_ptr(),
             null(),
             null(),
@@ -643,7 +652,9 @@ fn fetch_latest_release_json() -> Result<String, String> {
         return Err("Could not open release check request.".to_owned());
     }
 
-    let sent = unsafe { WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) };
+    let (kind, post) = (wide("Content-Type: text/plain"), post.unwrap_or_default());
+    let (head, head_len) = if post.is_empty() { (null(), 0) } else { (kind.as_ptr(), u32::MAX) };
+    let sent = unsafe { WinHttpSendRequest(request.0, head, head_len, post.as_ptr().cast(), post.len() as u32, post.len() as u32, 0) };
     if sent == 0 || unsafe { WinHttpReceiveResponse(request.0, null_mut()) } == 0 {
         return Err("Could not reach the update server.".to_owned());
     }
@@ -663,9 +674,6 @@ fn fetch_latest_release_json() -> Result<String, String> {
     if queried == 0 {
         return Err("Could not read HTTP status.".to_owned());
     }
-    if status != 200 {
-        return Err(status_error(status));
-    }
 
     let mut body = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -677,12 +685,12 @@ fn fetch_latest_release_json() -> Result<String, String> {
         if read == 0 {
             break;
         }
-        if body.len() + read as usize > MAX_RESPONSE_BYTES {
+        if body.len() + read as usize > most {
             return Err("Release response exceeded size limit.".to_owned());
         }
         body.extend_from_slice(&chunk[..read as usize]);
     }
-    String::from_utf8(body).map_err(|_| "Release response was not valid UTF-8.".to_owned())
+    String::from_utf8(body).map(|body| (status, body)).map_err(|_| "Release response was not valid UTF-8.".to_owned())
 }
 
 #[cfg(not(windows))]

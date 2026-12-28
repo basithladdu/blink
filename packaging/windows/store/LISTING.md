@@ -23,7 +23,7 @@ Free. All markets. Shown in the Store.
 - Website: https://blink.wedevit.in
 - Support contact: workwithdevit@gmail.com
 - Hardware: keyboard and mouse
-- Uses a third-party purchase system: a "Buy me a coffee" menu item opens a donation page in the browser. Nothing in the app is unlocked by it.
+- No purchases and no donation button in the app. "Built on enquadre, by Microck" in the menu opens the original project in the browser.
 
 ## Age ratings
 
@@ -56,7 +56,7 @@ What you can do with it:
 
 You choose the keys. If you want Win + Shift + S and Print Screen to open Blink, switch that on in Blink. It is off until you do, and those keys go back to Windows when you switch it off, close Blink or uninstall it.
 
-Blink has no account, no ads and no tracking, and it sends nothing to us. Your screenshots stay in your Pictures folder.
+Blink has no account, no ads and no tracking, and it sends nothing to us unless you ask for a date that others can check. Then it sends the picture's fingerprint, never the picture. Your screenshots stay in your Pictures folder.
 
 Blink is open source under the AGPL-3.0 licence. It is built on enquadre by Microck, and most of the app code is theirs.
 
@@ -104,7 +104,7 @@ No account or server is needed.
 
 "Use Win + Shift + S and Print Screen" and "Start at login" are both off until the user turns them on. The first uses a keyboard hook only while Blink runs. It changes no Windows setting. The second is a normal Windows startup task, also shown in Windows Settings.
 
-"Buy me a coffee" in the menu opens a donation page in the browser. It unlocks nothing.
+"Add a date that others can check" sends the SHA-256 of the picture (64 characters, never the picture) to blink.wedevit.in, which signs it with the time. It asks first, and only runs when the person chooses it.
 
 ## Pictures
 

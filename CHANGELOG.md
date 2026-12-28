@@ -4,6 +4,18 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.6.0, 28 December 2026
+
+- Add a date that others can check: blink.wedevit.in signs the picture's fingerprint with the time on its own clock, and anyone can check the file at blink.wedevit.in/check. The picture is never sent. Blink asks before the first time.
+- Clean up a signature: cuts the ink out of a photo of a signature and puts it on white.
+- Fill an A4 page with passport photos, 35 x 45 mm or 2 x 2 inches, with lines to cut along.
+- Mark what changed between two screenshots, in red.
+- Make a dark picture light, for printing.
+- Add a thin border, so a white screenshot has an edge on a white page.
+- Copy a table as Markdown.
+- The More menu is in groups now: for a form, for proof, for a report, copy the words or numbers.
+- "Buy me a coffee" is gone from the menu. "Built on enquadre, by Microck" is there in its place.
+
 ### 0.5.0, 28 December 2026
 
 - Whole web page: in a browser, one click captures the page from top to bottom, however long it is. Blink scrolls by itself. The picture has every dot the screen showed.

@@ -55,13 +55,13 @@ It never presses Send.
 
 **More**, on the small picture, turns screenshots into the thing somebody asked you for. [See each one, with the raw files](https://blink.wedevit.in/uses).
 
-- **For a form or an office:** make it fit a file limit (50 KB, 200 KB and so on), one PDF on A4 pages, an exact size.
-- **For proof:** write the date, time and window on it, write "Only for my bank loan" across an ID, copy the file's fingerprint.
-- **For a report:** a Word file with numbered steps, an Excel file with the pictures, two pictures side by side.
-- **For the numbers in it:** copy a table into Excel, add up the amounts, copy a payment number. Blink puts a ? on a number it is not sure of. It cannot tell you if a payment is real.
+- **For a form or an office:** make it fit a file limit (50 KB, 200 KB and so on), one PDF on A4 pages, an exact size, a clean signature cut out of a photo, a page full of passport photos.
+- **For proof:** write the date, time and window on it, write "Only for my bank loan" across an ID, copy the file's fingerprint, or [add a date that others can check](https://blink.wedevit.in/check).
+- **For a report:** a Word file with numbered steps, an Excel file with the pictures, two pictures side by side, what changed between two pictures marked in red, a dark picture made light for printing, a thin border.
+- **For the numbers in it:** copy a table into Excel or as Markdown, add up the amounts, copy a payment number. Blink puts a ? on a number it is not sure of. It cannot tell you if a payment is real.
 - **For sending:** cut a long picture so it stays readable on WhatsApp, black out one name everywhere, copy the words without broken lines.
 
-All of it happens on your PC.
+All of it happens on your PC. Only the checkable date uses the internet: it sends the picture's fingerprint, never the picture.
 
 ## Mark it up
 
@@ -123,7 +123,7 @@ Right-click Blink near the clock, press **Change keys**, then **Change**, and pr
 
 **Want the old one back?** Windows Settings → Apps → Installed apps → Blink → Uninstall. <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.
 
-**Privacy.** Blink sends nothing to us. No account, no tracking, no cloud. Your screenshots stay on your PC.
+**Privacy.** Blink sends nothing to us, unless you ask for a date that others can check. Then it sends the picture's fingerprint (64 letters and numbers), never the picture. No account, no tracking, no cloud. Your screenshots stay on your PC.
 
 ## Blink is built on enquadre
 

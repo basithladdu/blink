@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check the date of a screenshot | Blink</title>
+<meta name="description" content="Drop a screenshot made with Blink and see when it was signed, and whether anyone changed it since. The picture is not uploaded.">
+<link rel="canonical" href="https://blink.wedevit.in/check">
+<meta property="og:title" content="Check the date of a screenshot">
+<meta property="og:description" content="See when a Blink screenshot was signed, and whether anyone changed it since. The picture is not uploaded.">
+<meta property="og:image" content="https://blink.wedevit.in/card.png">
+<meta name="theme-color" content="#ffb91d">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/uses.css">
+</head>
+<body>
+<header class="uses-top">
+  <p><a href="/">← Blink</a></p>
+  <h1>Is the date on this screenshot real?</h1>
+  <p>Anyone can type a date on a picture. Drop the file here to see when it was really signed, and whether anyone changed it since then. The picture stays on your device.</p>
+</header>
+<main class="uses">
+  <div class="drop" id="box">
+    <p><b>Drop the picture here</b></p>
+    <p><label class="btn main" for="pick">Choose the file</label><input id="pick" type="file" accept="image/png" class="off"></p>
+  </div>
+  <div id="say" role="status" tabindex="-1"></div>
+  <noscript><p>The check needs JavaScript, because it happens on your device.</p></noscript>
+  <section>
+    <h2>How it works</h2>
+    <p>In Blink, someone presses More, <b>For proof</b>, <b>Add a date that others can check</b>. Blink sends this website the picture’s fingerprint, which is 64 letters and numbers. This website signs it together with the time on our clock. Changing one dot of the picture changes the fingerprint, and then the check fails.</p>
+    <h2>What it proves, and what it does not</h2>
+    <ul>
+      <li>It proves that this exact file existed at that time.</li>
+      <li>It proves that nobody changed it after that.</li>
+      <li>It does not prove when the screenshot was first taken. It could be older than the date.</li>
+      <li>It does not prove that the page or chat in the picture was genuine.</li>
+    </ul>
+    <p>For a court or the police, ask a lawyer what your case needs.</p>
+    <p class="raw"><a href="/uses">See everything else Blink can do with a screenshot</a></p>
+  </section>
+</main>
+<footer><p class="small">Blink is built on <a href="https://github.com/Microck/enquadre">enquadre</a> by Microck, and is free software (AGPL-3.0). <a href="/privacy">Privacy</a></p></footer>
+<script src="/check.js" defer></script>
+</body>
+</html>

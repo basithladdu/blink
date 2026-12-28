@@ -477,7 +477,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
     const UPDATE: usize = 14;
     const GALLERY: usize = 15;
     const TAKEOVER: usize = 16;
-    const COFFEE: usize = 17;
+    const CREDIT: usize = 17;
     const KEYS: usize = 18;
     const DELAY: usize = 20; // 20 + seconds
     let previous = unsafe { GetForegroundWindow() };
@@ -564,7 +564,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
             AppendMenuW(popup, flags, UPDATE, text16(&label).as_ptr());
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
-        AppendMenuW(popup, MF_STRING, COFFEE, w!("Buy me a coffee"));
+        AppendMenuW(popup, MF_STRING, CREDIT, w!("Built on enquadre, by Microck"));
         let quit_flags = if updating { MF_STRING | MF_GRAYED } else { MF_STRING };
         AppendMenuW(popup, quit_flags, QUIT, w!("Quit"));
         // Bold marks what a left click on the icon does.
@@ -615,8 +615,8 @@ pub(super) fn tray_menu(hwnd: HWND) {
                 let _ = update_capture_settings(|saved| saved.takeover = !saved.takeover);
                 take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
             }
-            COFFEE => {
-                ShellExecuteW(null_mut(), w!("open"), w!("https://buymeacoffee.com/basithladdu"), null(), null(), SW_SHOWNORMAL);
+            CREDIT => {
+                ShellExecuteW(null_mut(), w!("open"), w!("https://github.com/Microck/enquadre"), null(), null(), SW_SHOWNORMAL);
             }
             SNAP => toggle_snap(),
             SETTINGS | KEYS => open_shortcut_window("--settings"),

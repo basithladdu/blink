@@ -128,9 +128,10 @@ fn png_rows(image: &RgbImage) -> Option<Vec<u8>> {
 
 /// The pictures on A4 pages, a tall one on as many as it needs. `limit` is the most bytes the
 /// whole file may have; without one, every picture keeps its full quality.
+const PAGE: (f32, f32) = (595., 842.);
+const EDGE: f32 = 28.;
+
 pub fn pdf(images: &[RgbaImage], limit: Option<usize>) -> Option<Vec<u8>> {
-    const PAGE: (f32, f32) = (595., 842.);
-    const EDGE: f32 = 28.;
     // A screen has 96 dots to the inch and a page 72 points.
     const NATURAL: f32 = 0.75;
     let mut pages = Vec::new();
@@ -148,6 +149,15 @@ pub fn pdf(images: &[RgbaImage], limit: Option<usize>) -> Option<Vec<u8>> {
             pages.extend(cut(image, (room.1 / k) as u32).iter().map(|piece| (page, k, on_white(piece))));
         }
     }
+    paged(&pages, limit, EDGE)
+}
+
+/// Whole A4 pages drawn at 300 dots to the inch, printed at their real size.
+pub fn print_pages(images: &[RgbaImage]) -> Option<Vec<u8>> {
+    paged(&images.iter().map(|image| (PAGE, 72. / 300., on_white(image))).collect::<Vec<_>>(), None, 0.)
+}
+
+fn paged(pages: &[((f32, f32), f32, RgbImage)], limit: Option<usize>, edge: f32) -> Option<Vec<u8>> {
     // What the file needs besides the pictures.
     let extra = 400 + pages.len() * 700;
     let pictures: Vec<(Vec<u8>, u32, u32, bool)> = match limit {
@@ -183,7 +193,7 @@ pub fn pdf(images: &[RgbaImage], limit: Option<usize>) -> Option<Vec<u8>> {
             ),
             None,
         );
-        let draw = format!("q {pw:.2} 0 0 {ph:.2} {:.2} {:.2} cm /P Do Q", (page.0 - pw) / 2., page.1 - EDGE - ph);
+        let draw = format!("q {pw:.2} 0 0 {ph:.2} {:.2} {:.2} cm /P Do Q", (page.0 - pw) / 2., page.1 - edge - ph);
         add(&mut out, format!("<</Length {}>>", draw.len()), Some(draw.as_bytes()));
         let how = if *is_jpeg {
             "/Filter/DCTDecode".to_owned()
@@ -570,6 +580,15 @@ pub fn tabbed(table: &[Vec<String>]) -> String {
     table.iter().map(|row| row.join("\t")).collect::<Vec<_>>().join("\r\n")
 }
 
+/// The table as developers write it in a README or an issue.
+pub fn markdown(table: &[Vec<String>]) -> String {
+    let wide = table.iter().map(Vec::len).max().unwrap_or(0);
+    let line = |row: &[String]| format!("|{}", (0..wide).map(|i| format!(" {} |", row.get(i).map_or(String::new(), |cell| cell.replace('|', "\\|")))).collect::<String>());
+    let mut lines: Vec<String> = table.iter().map(|row| line(row)).collect();
+    lines.insert(1.min(lines.len()), format!("|{}", " --- |".repeat(wide)));
+    lines.join("\r\n")
+}
+
 /// The table for Excel, where long numbers and ones that begin with 0 must stay as written, and
 /// nothing read from a picture may run as a formula.
 pub fn html(table: &[Vec<String>]) -> String {
@@ -933,6 +952,13 @@ mod tests {
             vec![Word { text: "2.".into(), area: [0., 14., 10., 24.] }, Word { text: "two".into(), area: [14., 14., 30., 24.] }],
         ];
         assert_eq!(paragraphs(&list), "1. one\r\n2. two");
+    }
+
+    #[test]
+    fn writes_a_table_for_developers() {
+        let table = vec![vec!["Name".into(), "Size".into()], vec!["a|b".into()]];
+        assert_eq!(markdown(&table), "| Name | Size |\r\n| --- | --- |\r\n| a\\|b |  |");
+        assert!(print_pages(&[page(2480, 3508)]).unwrap().starts_with(b"%PDF"));
     }
 
     #[test]

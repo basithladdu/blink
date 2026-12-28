@@ -17,6 +17,8 @@ mod ocr;
 mod office;
 #[cfg(windows)]
 mod sheet;
+mod change;
+mod seal;
 mod paddle;
 #[cfg_attr(windows, allow(dead_code))]
 mod protocol;

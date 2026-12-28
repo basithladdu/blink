@@ -32,6 +32,22 @@ Looked up on 28 December 2026. 25 problems Blink does not solve yet, worst first
 | 24 | **A picture at every click, for a guide** | Support, trainers | They stop at every click to take a picture. | Folge and others, mostly paid. | [ksnip request 1015](https://github.com/ksnip/ksnip/issues/1015) (a person asking) | 5 | 3 | 2 | 1 | **11** |
 | 25 | **A wide sheet in one picture** | Accounts, planners | They take three pictures and join them. | Open in ShareX. | [ShareX request 8136](https://github.com/ShareX/ShareX/issues/8136) (a person asking) | 3 | 3 | 3 | 1 | **10** |
 
+## Added in 0.6.0
+
+These came from a second search on 28 December 2026. For most of them we read what the search showed, not the whole page. They have no marks out of 5.
+
+| What it does | Who needs it | What they do today | Source |
+|---|---|---|---|
+| **A date that others can check** | Anyone asked "how do I know you did not just type that date?" | The date of a file and the clock of a PC can both be changed, so the date has to be tied to something outside the file. Services that do this cost money or take the picture. | [Time for trusted timestamping](https://starling.stanford.edu/news-and-events/time-for-trusted-timestamping/) (Stanford), [Why regular screenshots fail in court](https://getproofsnap.com/posts/why-regular-screenshot-fails-in-court-2026.html) (a company that sells it) |
+| **A clean signature** | Anyone filling an exam, bank or passport form | A grey or yellow background is a common reason for a refused signature. An Indian embassy guide tells people to crop it by hand in Paint. | [Signature rules for Indian exams](https://examformtools-v2.pages.dev/blog/signature-specifications-indian-competitive-exams-complete-guide) (article), [Embassy guide](https://www.eoiparis.gov.in/content/Practical_Guidelines_Uploading_Photo_Signature_29_April_26.pdf) (official) |
+| **Passport photos on one A4 page** | Families, students, cyber cafes | They size and copy the photo by hand in Word, or upload it to a website, and "fit to page" prints it at the wrong size. | [HP forum](https://h30434.www3.hp.com/t5/Inkjet-Printing/multiple-images-e-g-passport-photos/td-p/5508984) (people asking), [A website that does it](https://imresizer.com/passport-size-photo-in-a4-sheet) |
+| **What changed between two pictures** | Testers, designers, accountants | They look from one to the other, or use a website or a command line tool. | [imgdiff](https://github.com/mgedmin/imgdiff), [Diffchecker](https://www.diffchecker.com/image-diff/) (tools) |
+| **A dark picture made light for printing** | Developers, students | Windows has no button for it. | [Microsoft Tech Community](https://techcommunity.microsoft.com/discussions/windowsinsiderprogram/screen-shot-modification/4444593) (a person asking) |
+| **A thin border** | Anyone writing in Word | A university help page tells people to add it by hand, picture by picture. | [SIUE help page](https://kb.siue.edu/148982) (official) |
+| **A table as Markdown** | Developers | We found paid tools that do it, and no person asking for it. We added it because the table reader was already there. | [Mathpix](https://mathpix.com/table-to-markdown) (a company that sells it) |
+
+What the checkable date proves: this exact file existed at that time, by the clock of blink.wedevit.in, and nobody changed it since. It does not prove when the screenshot was first taken, or that what it shows is true.
+
 ## Blink already does these
 
 | Problem | In Blink |
@@ -45,4 +61,4 @@ Looked up on 28 December 2026. 25 problems Blink does not solve yet, worst first
 
 ## We will not do this
 
-People also ask for uploads to Google Drive and picture sites. Blink keeps everything on the person's PC, so it will not upload.
+People also ask for uploads to Google Drive and picture sites. Blink keeps pictures on the person's PC, so it will not upload them.

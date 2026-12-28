@@ -36,3 +36,4 @@ node_modules/
 # Made by the build, too big for git.
 /landing/public/Blink-Setup.exe
 /landing/public/blink-source.zip
+landing/uses/guide.html

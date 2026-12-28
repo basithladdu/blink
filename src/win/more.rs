@@ -1,6 +1,7 @@
 //! The More menu on the little picture and in the gallery: what people do with a screenshot
 //! after taking it. Each choice makes a new file or puts text on the clipboard; the screenshot
-//! itself is never changed, and nothing leaves the PC.
+//! itself is never changed. Nothing leaves the PC, except the fingerprint of a picture when the
+//! person asks for a date that others can check.
 
 use super::*;
 use crate::{ocr::Word, office, render};
@@ -19,6 +20,14 @@ pub(crate) enum Task {
     Cut,
     Size(u32, u32),
     Stamp,
+    Seal,
+    Changed,
+    Light,
+    Border,
+    Signature,
+    /// The size of one photo, in tenths of a millimetre.
+    Photos(u32, u32),
+    Markdown,
     OnlyFor(String),
     Hide(String),
     Table,
@@ -53,24 +62,39 @@ fn limit_name(limit: usize) -> &'static str {
 pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
     const PDF: usize = 20;
     const FIRST: usize = 40;
-    let single = [
-        Some((Task::Word, "Word file with numbered steps")),
-        Some((Task::Excel, "Excel file with the pictures")),
-        None,
-        Some((Task::Across, "Put side by side")),
-        Some((Task::Down, "Put one below another")),
-        Some((Task::Cut, "Cut a long page for WhatsApp")),
-        Some((Task::Size(0, 0), "Set the exact size...")),
-        None,
-        Some((Task::Stamp, "Write the date, time and window on it")),
-        Some((Task::OnlyFor(String::new()), "Write \"Only for ...\" across it...")),
-        Some((Task::Hide(String::new()), "Black out a word everywhere...")),
-        None,
-        Some((Task::Table, "Copy as a table for Excel")),
-        Some((Task::Total, "Copy the total of the numbers")),
-        Some((Task::Text, "Copy the words without line breaks")),
-        Some((Task::Payment, "Copy the payment number (UTR)")),
-        Some((Task::Fingerprint, "Copy the file's fingerprint (SHA-256)")),
+    let groups: [(&str, Vec<(Task, &str)>); 5] = [
+        ("For a form or an office", vec![
+            (Task::Size(0, 0), "Set the exact size..."),
+            (Task::Signature, "Clean up a signature"),
+            (Task::Photos(350, 450), "Fill an A4 page with 35 x 45 mm photos"),
+            (Task::Photos(508, 508), "Fill an A4 page with 2 x 2 inch photos"),
+        ]),
+        ("For proof", vec![
+            (Task::Seal, "Add a date that others can check"),
+            (Task::Stamp, "Write the date, time and window on it"),
+            (Task::OnlyFor(String::new()), "Write \"Only for ...\" across it..."),
+            (Task::Fingerprint, "Copy the file's fingerprint (SHA-256)"),
+        ]),
+        ("For a report or a guide", vec![
+            (Task::Word, "Word file with numbered steps"),
+            (Task::Excel, "Excel file with the pictures"),
+            (Task::Across, "Put side by side"),
+            (Task::Down, "Put one below another"),
+            (Task::Changed, "Mark what changed between two"),
+            (Task::Light, "Make a dark picture light, for printing"),
+            (Task::Border, "Add a thin border"),
+        ]),
+        ("Copy the words or numbers", vec![
+            (Task::Table, "Copy as a table for Excel"),
+            (Task::Markdown, "Copy as a table for Markdown"),
+            (Task::Total, "Copy the total of the numbers"),
+            (Task::Text, "Copy the words without line breaks"),
+            (Task::Payment, "Copy the payment number (UTR)"),
+        ]),
+        ("", vec![
+            (Task::Hide(String::new()), "Black out a word everywhere..."),
+            (Task::Cut, "Cut a long page for WhatsApp"),
+        ]),
     ];
     let choice = unsafe {
         let menu = CreatePopupMenu();
@@ -85,15 +109,21 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
         }
         AppendMenuW(menu, MF_POPUP, fit as usize, w!("Make it fit a file limit"));
         AppendMenuW(menu, MF_POPUP, pdf as usize, w!("One PDF on A4 pages"));
-        for (i, item) in single.iter().enumerate() {
-            match item {
-                Some((task, name)) => {
-                    let alone = count < 2 && matches!(task, Task::Across | Task::Down);
-                    AppendMenuW(menu, MF_STRING | if alone { MF_GRAYED } else { 0 }, FIRST + i, text16(name).as_ptr());
-                }
-                None => {
-                    AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                }
+        let mut id = FIRST;
+        for (name, tasks) in &groups {
+            // A choice without a group stands in the menu itself.
+            let list = if name.is_empty() { menu } else { CreatePopupMenu() };
+            for (task, name) in tasks {
+                let off = match task {
+                    Task::Across | Task::Down => count < 2,
+                    Task::Changed => count != 2,
+                    _ => false,
+                };
+                AppendMenuW(list, MF_STRING | if off { MF_GRAYED } else { 0 }, id, text16(name).as_ptr());
+                id += 1;
+            }
+            if !name.is_empty() {
+                AppendMenuW(menu, MF_POPUP, list as usize, text16(name).as_ptr());
             }
         }
         let mut at = POINT::default();
@@ -109,7 +139,7 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
         PDF => Task::Pdf(None),
         n if n < PDF => Task::Fit(LIMITS.get(n - 1)?.0),
         n if n < FIRST => Task::Pdf(Some(LIMITS.get(n - PDF - 1)?.0)),
-        n => single.into_iter().nth(n - FIRST)??.0,
+        n => groups.into_iter().flat_map(|group| group.1).nth(n - FIRST)?.0,
     };
     Some(match task {
         Task::OnlyFor(_) => Task::OnlyFor(question("Who is this copy for?", "For example: Only for my bank loan, 28 Dec 2026", "Write it")?),
@@ -120,8 +150,22 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
             let (w, h) = size_of_answer(&answer).unwrap_or((0, 0));
             Task::Size(w, h)
         }
+        Task::Seal if !agreed(owner) => return None,
         task => task,
     })
+}
+
+/// The first time, says what is sent.
+fn agreed(owner: HWND) -> bool {
+    if crate::settings::load().seal_told {
+        return true;
+    }
+    let text = text16("Blink will ask blink.wedevit.in to sign the date.\n\nYour picture stays on this PC. Only its fingerprint is sent: 64 letters and numbers that nobody can turn back into the picture.");
+    let yes = unsafe { MessageBoxW(owner, text.as_ptr(), w!("Add a date that others can check"), MB_OKCANCEL | MB_ICONINFORMATION | MB_TOPMOST) } == IDOK;
+    if yes {
+        let _ = crate::settings::update(|settings| settings.seal_told = true);
+    }
+    yes
 }
 
 fn size_of_answer(answer: &str) -> Option<(u32, u32)> {
@@ -448,6 +492,56 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
             let made = images.iter().enumerate().map(|(i, image)| (i, stamped(image, &taken(&files[i]), windows.get(i).map_or("", String::as_str)))).collect();
             pictures(made, "with date", "The date and time are under the picture. Paste it or drag it.".into())
         }
+        Task::Seal => {
+            let mut paths = Vec::new();
+            let mut shown = None;
+            for (i, image) in images.iter().enumerate() {
+                let line = format!("{} on this PC's clock", taken(&files[i]));
+                let image = stamped(image, &line, windows.get(i).map_or("", String::as_str));
+                let image = stamped(&image, &format!("Check the date: {}/check", crate::seal::HOST), "");
+                let mut png = Vec::new();
+                render::write_png(&image, &mut png).map_err(|error| error.to_string())?;
+                let png = crate::seal::sealed(&png)?;
+                paths.push(write(&files[i], "with checked date", "png", &png)?);
+                shown.get_or_insert(image);
+            }
+            let say = "Date signed. Send it as a file or document: a chat that shrinks photos breaks it.".to_owned();
+            Ok(Made { files: paths, text: None, say, small: shown.as_ref().and_then(small), paper: false })
+        }
+        Task::Changed => {
+            let [a, b] = &images[..] else { return Err("Pick two pictures of the same thing.".into()) };
+            match crate::change::differences(a, b) {
+                None => Err("Almost everything is different. Take the same part of the screen twice.".into()),
+                Some((_, _, 0)) => Err("No difference found. The two pictures look the same.".into()),
+                Some((a, b, count)) => pictures(vec![(0, office::join(&[a, b], true))], "what changed", format!("Marked {} in red. Paste it or drag it.", several(count, "change"))),
+            }
+        }
+        Task::Light => {
+            let made: Vec<_> = images.iter().map(crate::change::lightened).enumerate().filter_map(|(i, image)| Some((i, image?))).collect();
+            if made.is_empty() {
+                return Err("This picture is light already.".into());
+            }
+            pictures(made, "light", "Light now, ready to print. A photo inside it will look wrong.".into())
+        }
+        Task::Border => pictures(images.iter().map(crate::change::bordered).enumerate().collect(), "border", "It has a thin border now. Paste it or drag it.".into()),
+        Task::Signature => {
+            let made: Option<Vec<_>> = images.iter().map(crate::change::signature).collect();
+            let made = made.ok_or("No signature found. Take only the signature, on plain paper.")?;
+            pictures(made.into_iter().enumerate().collect(), "signature", "Signature cut out on white. Paste it or drag it.".into())
+        }
+        Task::Photos(w, h) => {
+            let (page, count) = crate::change::photo_page(&images, *w, *h);
+            let pdf = office::print_pages(&[page]).ok_or("Could not make the page.")?;
+            paper("photos on A4", "pdf", pdf, format!("{count} photos on one page. Print it at 100%, not \"Fit to page\"."))
+        }
+        Task::Markdown => {
+            let tables: Vec<_> = read()?.iter().map(|lines| office::table(lines)).filter(|table| !table.is_empty()).collect();
+            if tables.is_empty() {
+                return Err("No table found there. Take only the rows and columns.".into());
+            }
+            let text = tables.iter().map(|table| office::markdown(table)).collect::<Vec<_>>().join("\r\n\r\n");
+            words(text, None, "Table copied as Markdown. Paste it, then check the numbers.".into())
+        }
         Task::OnlyFor(text) => {
             let made = images.iter().map(|image| marked(image, text)).enumerate().collect();
             pictures(made, "marked", "Written across the whole picture. Paste it or drag it.".into())
@@ -547,11 +641,10 @@ fn free_memory() -> u64 {
 }
 
 fn fingerprint(files: &[PathBuf]) -> Result<Made, String> {
-    use sha2::{Digest, Sha256};
     let mut text = Vec::new();
     for file in files {
         let bytes = std::fs::read(file).map_err(|_| "Could not open the picture.".to_owned())?;
-        let print: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let print = crate::seal::print(&bytes);
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         text.push(format!("File: {name}\r\nTaken: {}\r\nSize: {} bytes\r\nSHA-256: {print}", taken(file), bytes.len()));
     }
@@ -651,10 +744,17 @@ mod tests {
         for task in [Task::Pdf(None), Task::Pdf(Some(500_000)), Task::Word, Task::Excel, Task::Across, Task::Down] {
             show(task, &files);
         }
+        if files.len() == 2 {
+            show(Task::Changed, &files);
+        }
+        // This one asks blink.wedevit.in.
+        if std::env::var_os("BLINK_SEAL_TEST").is_some() {
+            show(Task::Seal, &files[..1]);
+        }
         for file in &files {
             for task in [
                 Task::Fit(50_000), Task::Fit(200_000), Task::Cut, Task::Size(1280, 720), Task::Stamp, Task::OnlyFor("Only for my bank loan, 28 Dec 2026".into()),
-                Task::Hide("Sharma".into()), Task::Table, Task::Total, Task::Text, Task::Payment, Task::Fingerprint,
+                Task::Hide("Sharma".into()), Task::Light, Task::Border, Task::Signature, Task::Photos(350, 450), Task::Table, Task::Markdown, Task::Total, Task::Text, Task::Payment, Task::Fingerprint,
             ] {
                 show(task, std::slice::from_ref(file));
             }

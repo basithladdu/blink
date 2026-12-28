@@ -1,9 +1,26 @@
-// Saves feature requests. Everything else on the site is a plain file.
+// Saves feature requests, and signs dates for Blink. Everything else on the site is a plain file.
 const answer = status => new Response(null, { status, headers: { 'cache-control': 'no-store' } });
+
+// Signs "this fingerprint was here at this time". Only the fingerprint arrives, and nothing is kept.
+async function seal(req, env) {
+  if (req.method !== 'POST') return answer(405);
+  const { success } = await env.SEALS.limit({ key: req.headers.get('cf-connecting-ip') || 'none' });
+  if (!success) return answer(429);
+  if (Number(req.headers.get('content-length')) !== 64) return answer(400);
+  const print = await req.text();
+  if (!/^[0-9a-f]{64}$/.test(print)) return answer(400);
+  const time = new Date().toISOString().slice(0, 19) + 'Z';
+  const raw = Uint8Array.from(atob(env.SEAL_KEY), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', raw, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sign = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(`blink-seal 1 ${print} ${time}`));
+  const hex = [...new Uint8Array(sign)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return new Response(`1 ${time} ${hex}`, { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
+}
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/api/seal') return seal(req, env).catch(e => { console.error(e); return answer(500); });
     if (url.pathname !== '/api/wish') return env.ASSETS.fetch(req);
     if (req.method !== 'POST') return answer(405);
     if (req.headers.get('origin') !== url.origin) return answer(403);

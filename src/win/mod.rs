@@ -5,6 +5,7 @@
 mod editor;
 mod long;
 mod overlay;
+mod pin;
 mod shortcut;
 mod thumb;
 mod tray;
@@ -20,7 +21,7 @@ pub(crate) use thumb::{drag_files, dragged};
 use thumb::{after_shot, spare_folder};
 use tray::*;
 
-use crate::{chrome::{self, Action}, protocol::Rect, selector::{Key, Mods, Response, Selector}, editor_ui, pixels, protocol::{EditorInput, Handoff}, render::Format, settings};
+use crate::{chrome::{self, Action}, protocol::Rect, selector::{Key, Mods, Response, Selector, Toggles}, editor_ui, pixels, protocol::{EditorInput, Handoff}, render::Format, settings};
 use image::RgbaImage;
 use std::{
     cell::RefCell,
@@ -57,6 +58,7 @@ const OVERLAY: usize = 1;
 const COUNTDOWN: usize = 4;
 /// The little picture after a screenshot.
 const THUMB: usize = 5;
+const PIN: usize = 6;
 /// A settings or welcome process exited; the capture settings may have changed.
 const SETTINGS_CLOSED: u32 = WM_APP + 3;
 /// An update check finished on a worker thread.
@@ -96,6 +98,7 @@ struct App {
     /// Tray process only: the hidden editor for the active capture.
     editor: Option<PreparedEditor>,
     shot: Option<thumb::Shot>,
+    pins: Vec<pin::Pin>,
     parked_editor: Option<PreparedEditor>,
     /// The last selection used, with the desktop it was on, for R on the next capture.
     last_region: Option<(RECT, RECT)>,
@@ -659,6 +662,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
         } else if kind == THUMB {
             return thumb::message(hwnd, msg, wp, lp);
+        } else if kind == PIN {
+            return pin::message(hwnd, msg, wp, lp);
         } else {
             match msg {
                 WM_ERASEBKGND => return 1,
@@ -749,6 +754,26 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     }
 }
 
+fn changed_guides(old: Option<[Rect; 2]>, new: Option<[Rect; 2]>) -> impl Iterator<Item = Rect> + Clone {
+    [0, 1].into_iter().flat_map(move |axis| {
+        let before = old.map(|lines| lines[axis]);
+        let after = new.map(|lines| lines[axis]);
+        before.into_iter().chain(after).filter(move |_| before != after)
+    })
+}
+
+#[test]
+fn dirty_strips_follow_guide_visibility_and_motion() {
+    let v = [3, 0, 4, 100];
+    let h = [0, 7, 100, 8];
+    let moved = [0, 9, 100, 10];
+    let lines = Some([v, h]);
+    assert!(changed_guides(None, lines).eq([v, h]));
+    assert!(changed_guides(lines, None).eq([v, h]));
+    assert!(changed_guides(lines, lines).next().is_none());
+    assert!(changed_guides(lines, Some([v, moved])).eq([h, moved]));
+}
+
 fn paint(hwnd: HWND, kind: usize) {
     let timer = crate::debug::start_frame();
     unsafe {
@@ -773,20 +798,31 @@ fn paint(hwnd: HWND, kind: usize) {
                     return None;
                 }
                 let dc = overlay.frame.dc;
-                let saved = SaveDC(dc);
-                if saved == 0 {
-                    return None;
+                // Pointer events can coalesce. Erase the last painted crosshair, not the
+                // previous event's. Submit each strip independently to the layered window.
+                let full = to_rect(area) == [0, 0, overlay.width() as i32, overlay.height() as i32];
+                let regions = changed_guides(overlay.painted_guides, overlay.sel.guides())
+                    .take_while(move |_| !full)
+                    .map(from_rect)
+                    .chain([area]);
+                for dirty in regions.clone() {
+                    let saved = SaveDC(dc);
+                    if saved == 0 {
+                        return None;
+                    }
+                    IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+                    overlay.draw_scene(dirty);
+                    RestoreDC(dc, saved);
                 }
-                IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
-                overlay.draw_scene(area);
-                RestoreDC(dc, saved);
                 overlay.paint_stats.record_with(timer, || {
                     format!("{}x{}", area.right - area.left, area.bottom - area.top)
                 });
-                Some((dc, overlay.desktop, area))
+                Some((dc, overlay.desktop, regions))
             });
-            if let Some((dc, desktop, area)) = frame {
-                pixels::present_capture_frame(hwnd, dc, desktop, Some(&area));
+            if let Some((dc, desktop, regions)) = frame {
+                for dirty in regions {
+                    pixels::present_capture_frame(hwnd, dc, desktop, Some(&dirty));
+                }
             }
         }
         EndPaint(hwnd, &ps);

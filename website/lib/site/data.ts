@@ -1,6 +1,8 @@
 import benchmarkResults from './benchmark-results.json';
+import latestRelease from './latest-release.json';
 
-export const VERSION = benchmarkResults.version;
+// The downloadable release. Benchmark claims use BENCHMARK_SOURCE.version, which can be older.
+export const VERSION = latestRelease.version;
 export const BENCHMARK_SOURCE = benchmarkResults;
 
 export type PlatformKey = 'windows' | 'macos' | 'linux';
@@ -692,7 +694,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       {
         question: 'Which Windows metrics does enquadre lead?',
         answer: [
-          `The Windows build tested for ${VERSION} passed all eight release benchmark gates against 12 other tools. Only tools with a completed measurement rank in each metric.`,
+          `The Windows build tested for ${BENCHMARK_SOURCE.version} passed all eight release benchmark gates against 12 other tools. Only tools with a completed measurement rank in each metric.`,
         ],
       },
     ],
@@ -710,7 +712,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       {
         question: 'How do update checks work?',
         answer: [
-          'Direct installs check enquadre.micr.dev once a day and only notify you; package-manager installs skip checks completely.',
+          'Direct installs check enquadre.micr.dev automatically once a day and install a signed update only when you choose to; package-manager installs skip checks completely.',
         ],
       },
       {

@@ -48,7 +48,9 @@ pub fn generate(out: &Path) {
     // Messages Blink shows on the screen itself, since many people switch Windows notifications off.
     let says = [
         "Copied. Press Ctrl + V to paste the words.",
-        "No words found there. Try a bigger box.",
+        "No words or QR code found there. Try a bigger box.",
+        "QR code copied. Press Ctrl + V to paste what it says.",
+        "Could not pin the picture. Try again.",
         "Could not copy the words. Try again.",
         "Could not take the long page.",
         "Nothing scrolled there. Pick Long page, then click the part that scrolls.",
@@ -73,9 +75,9 @@ pub fn generate(out: &Path) {
         ("LONG_HINT", "Click the page, or drag a box over the part that scrolls."),
         ("LONG_BUSY", "Scrolling and joining. Press Esc to stop."),
         ("T_AREA", "Area or window"), ("T_FREE", "Freehand"), ("T_SCREEN", "Full screen"), ("T_ALL", "All screens"),
-        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over the words. They are copied as text."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
+        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over words or a QR code. The text is copied."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
         ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
-        ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery")] {
+        ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
         if !["COPY", "SAVE", "EDIT"].contains(&name) {

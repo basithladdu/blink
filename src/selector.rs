@@ -23,6 +23,8 @@ pub enum Key {
     Down,
     /// M: magnifier on or off.
     Magnifier,
+    /// G: crosshair guides on or off.
+    Guides,
     /// W: snapping on or off.
     Snap,
     /// R: the last region again.
@@ -51,6 +53,7 @@ pub fn from_keysym(sym: xkeysym::Keysym, ctrl_only: bool, plain: bool) -> Option
         Keysym::Right => Key::Right,
         Keysym::Down => Key::Down,
         Keysym::w | Keysym::W => Key::Snap,
+        Keysym::g | Keysym::G if plain => Key::Guides,
         Keysym::m | Keysym::M => Key::Magnifier,
         Keysym::r | Keysym::R => Key::Repeat,
         _ => return None,
@@ -71,7 +74,7 @@ pub struct Mods {
 pub enum Response {
     /// Nothing visible changed.
     Ignored,
-    /// Only the pointer moved: the magnifier needs redrawing, nothing else.
+    /// Only the pointer moved. Redraw the guides and magnifier.
     Cursor,
     /// The selection, highlight or bar changed: redraw.
     Redraw,
@@ -85,6 +88,19 @@ pub enum Response {
     Cancel,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Toggles {
+    pub snap: bool,
+    pub loupe: bool,
+    pub guides: bool,
+}
+
+impl From<&settings::Settings> for Toggles {
+    fn from(saved: &settings::Settings) -> Self {
+        Self { snap: saved.snap, loupe: saved.magnifier, guides: saved.guides }
+    }
+}
+
 pub struct Selector {
     size: (i32, i32),
     /// Windows and monitors a click selects, front to back.
@@ -95,11 +111,13 @@ pub struct Selector {
     last: Option<Rect>,
     /// How far (image pixels) a press may move and still count as a click.
     slop: i32,
-    pub snap: bool,
-    pub loupe: bool,
+    pub toggles: Toggles,
     /// Quick copy or save: finishing a selection (a drag, a click on a window, R) runs them right
     /// away instead of showing the action bar. Set by the platform from how the capture started.
     pub instant: bool,
+    /// X11 confines the pointer to the last pixel, so a drag cannot reach the screen edge as an
+    /// exclusive coordinate. When set, a drag corner on the last row or column extends to the edge.
+    pub last_pixel_is_edge: bool,
     start: (i32, i32),
     end: (i32, i32),
     press: (i32, i32),
@@ -107,13 +125,13 @@ pub struct Selector {
     pub selected: bool,
     /// The snap target under the pointer, while snapping and before a selection exists.
     pub hover: Option<Rect>,
-    /// Last pointer position, for the magnifier.
+    /// Last pointer position in image pixels.
     pub cursor: (i32, i32),
-    /// While Space is held during a drag: the pointer position it was last applied at, so
-    /// moves shift the whole selection instead of its corner.
-    space: Option<(i32, i32)>,
-    /// Rebase resizing to the translated corner when Space is released.
-    resize_offset: (i32, i32),
+    /// Holding Space moves both corners together.
+    moving: bool,
+    /// An axis clamped by Space follows raw pointer deltas. Even a zero offset can
+    /// matter when a one-pixel selection puts the corner on X11's last pixel.
+    resize_offset: (Option<i32>, Option<i32>),
     /// The action button under the pointer, and the one with keyboard focus.
     pub hot: Option<usize>,
     pub focus: Option<usize>,
@@ -124,24 +142,22 @@ pub struct Selector {
 }
 
 impl Selector {
-    /// A capture screen of `size` pixels. Snapping and the magnifier start from the saved
-    /// settings, and M and W save their changes back.
+    /// Start with the saved capture toggles. W, M and G persist changes across captures.
     #[cfg(not(windows))]
     pub fn new(size: (i32, i32), targets: Vec<Rect>, last: Option<Rect>, slop: i32) -> Self {
-        let saved = settings::load();
-        Self::with(size, targets, last, slop, saved.snap, saved.magnifier)
+        Self::with(size, targets, last, slop, (&settings::load()).into())
     }
 
-    pub(crate) fn with(size: (i32, i32), targets: Vec<Rect>, last: Option<Rect>, slop: i32, snap: bool, loupe: bool) -> Self {
+    pub(crate) fn with(size: (i32, i32), targets: Vec<Rect>, last: Option<Rect>, slop: i32, toggles: Toggles) -> Self {
         Self {
             size,
             targets,
             click_output: false,
             last,
             slop,
-            snap,
-            loupe,
+            toggles,
             instant: false,
+            last_pixel_is_edge: false,
             start: (0, 0),
             end: (0, 0),
             press: (0, 0),
@@ -149,8 +165,8 @@ impl Selector {
             selected: false,
             hover: None,
             cursor: (-1000, -1000),
-            space: None,
-            resize_offset: (0, 0),
+            moving: false,
+            resize_offset: (None, None),
             hot: None,
             focus: None,
             pressed: None,
@@ -168,7 +184,7 @@ impl Selector {
     #[cfg(target_os = "linux")]
     pub fn retarget(&mut self, size: (i32, i32), targets: Vec<Rect>, last: Option<Rect>, slop: i32) {
         let (cursor, instant, right_pressed) = (self.cursor, self.instant, self.right_pressed);
-        *self = Self::with(size, targets, last, slop, self.snap, self.loupe);
+        *self = Self::with(size, targets, last, slop, self.toggles);
         (self.cursor, self.instant, self.right_pressed) = (cursor, instant, right_pressed);
         self.click_output = true;
     }
@@ -188,6 +204,17 @@ impl Selector {
         if self.dragging || self.selected { Some(self.rect()) } else { self.hover }
     }
 
+    /// Keep the guides on the last pixel when a drag reaches an exclusive edge.
+    pub fn guides(&self) -> Option<[Rect; 2]> {
+        let (w, h) = self.size;
+        let (x, y) = self.cursor;
+        if !self.toggles.guides || self.selected || x < 0 || y < 0 {
+            return None;
+        }
+        let (x, y) = (x.min(w - 1), y.min(h - 1));
+        Some([[0, y, w, y + 1], [x, 0, x + 1, h]])
+    }
+
     fn select(&mut self, r: Rect) {
         self.start = (r[0], r[1]);
         self.end = (r[2], r[3]);
@@ -204,7 +231,7 @@ impl Selector {
         self.dragging = false;
         self.pressed = None;
         (self.hot, self.focus) = (None, None);
-        self.hover = if self.snap { self.target_at(self.cursor) } else { None };
+        self.hover = if self.toggles.snap { self.target_at(self.cursor) } else { None };
     }
 
     /// Takes the pointer away from the picture, while it is over the tool strip.
@@ -234,21 +261,37 @@ impl Selector {
         (x.clamp(0, self.size.0), y.clamp(0, self.size.1))
     }
 
+    fn drag_point(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let edge = |p, size| if self.last_pixel_is_edge && p == size - 1 { size } else { p };
+        (edge(x, self.size.0), edge(y, self.size.1))
+    }
+
     fn target_at(&self, (x, y): (i32, i32)) -> Option<Rect> {
         self.targets.iter().copied().find(|r| x >= r[0] && x < r[2] && y >= r[1] && y < r[3])
     }
 
-    fn resize_to(&mut self, p: (i32, i32)) {
-        self.end = self.clamp((p.0 + self.resize_offset.0, p.1 + self.resize_offset.1));
+    fn corner_offset(&self) -> (Option<i32>, Option<i32>) {
+        let (x, y) = self.drag_point(self.cursor);
+        (
+            (self.end.0 != x).then_some(self.end.0 - self.cursor.0),
+            (self.end.1 != y).then_some(self.end.1 - self.cursor.1),
+        )
     }
 
-    /// Moves the active selection by the delta from `anchor` to `p`, keeping it on screen.
-    fn shift_from(&mut self, anchor: (i32, i32), p: (i32, i32)) {
-        let r = self.rect();
-        let dx = (p.0 - anchor.0).clamp(-r[0], self.size.0 - r[2]);
-        let dy = (p.1 - anchor.1).clamp(-r[1], self.size.1 - r[3]);
-        self.start = (self.start.0 + dx, self.start.1 + dy);
-        self.end = (self.end.0 + dx, self.end.1 + dy);
+    fn drag_to(&mut self, p: (i32, i32)) {
+        let (dx, dy) = if self.moving { self.corner_offset() } else { self.resize_offset };
+        let (x, y) = self.drag_point(p);
+        let corner = (dx.map_or(x, |d| p.0 + d), dy.map_or(y, |d| p.1 + d));
+        if self.moving {
+            let r = self.rect();
+            let dx = (corner.0 - self.end.0).clamp(-r[0], self.size.0 - r[2]);
+            let dy = (corner.1 - self.end.1).clamp(-r[1], self.size.1 - r[3]);
+            self.start = (self.start.0 + dx, self.start.1 + dy);
+            self.end = (self.end.0 + dx, self.end.1 + dy);
+        } else {
+            self.end = self.clamp(corner);
+        }
+        self.cursor = p;
     }
 
     /// Left button down at `p`; `button` is the action button under it, if the bar shows.
@@ -266,10 +309,11 @@ impl Selector {
             self.hot = None;
         }
         let p = self.clamp(p);
-        (self.start, self.end, self.cursor, self.press) = (p, p, p, p);
+        let drag = self.drag_point(p);
+        (self.start, self.end, self.cursor, self.press) = (drag, drag, p, p);
         self.pressed = None;
-        self.space = None;
-        self.resize_offset = (0, 0);
+        self.moving = false;
+        self.resize_offset = (None, None);
         self.dragging = true;
         self.focus = None;
         Response::Redraw
@@ -288,19 +332,13 @@ impl Selector {
             return Response::Ignored;
         }
         let p = self.clamp(p);
-        let before = self.cursor;
-        self.cursor = p;
         if self.dragging {
-            match self.space {
-                Some(anchor) => {
-                    self.shift_from(anchor, p);
-                    self.space = Some(p);
-                }
-                None => self.resize_to(p),
-            }
+            self.drag_to(p);
             return Response::Redraw;
         }
-        let hover = if self.snap { self.target_at(p) } else { None };
+        let before = self.cursor;
+        self.cursor = p;
+        let hover = if self.toggles.snap { self.target_at(p) } else { None };
         if hover != self.hover {
             self.hover = hover;
             Response::Redraw
@@ -321,16 +359,16 @@ impl Selector {
             return Response::Ignored;
         }
         let p = self.clamp(p);
-        self.cursor = p;
-        match self.space.take() {
-            Some(anchor) => self.shift_from(anchor, p),
-            None => self.resize_to(p),
-        }
+        self.drag_to(p);
         let moved = (self.press.0 - p.0).abs().max((self.press.1 - p.1).abs());
         let region = self.rect();
         let extent = (region[2] - region[0]).max(region[3] - region[1]);
+        // Extending an edge doesn't consume click tolerance. A translated selection
+        // can be much larger than the distance between the press and release.
+        let follows_pointer = self.start == self.drag_point(self.press) && self.end == self.drag_point(p);
+        let click_within_slop = moved <= self.slop && (extent <= self.slop || follows_pointer);
         // Resolve a click from where it started, even if there was no hover event.
-        let target = if moved.max(extent) <= self.slop && (self.snap || self.click_output) {
+        let target = if click_within_slop && (self.toggles.snap || self.click_output) {
             self.target_at(self.press)
         } else {
             None
@@ -345,7 +383,7 @@ impl Selector {
         self.right_pressed = true;
         if self.dragging || self.pressed.is_some() {
             self.dragging = false;
-            self.space = None;
+            self.moving = false;
             self.pressed = None;
             self.hover = None;
             return Response::Redraw;
@@ -376,17 +414,19 @@ impl Selector {
         let step = if mods.ctrl { 10 } else { 1 };
         match key {
             Key::Escape => return Response::Cancel,
+            Key::Guides => {
+                self.toggles.guides = !self.toggles.guides;
+                let _ = settings::update(|saved| saved.guides = self.toggles.guides);
+            }
             Key::Magnifier => {
-                self.loupe = !self.loupe;
-                let on = self.loupe;
-                let _ = settings::update(|saved| saved.magnifier = on);
+                self.toggles.loupe = !self.toggles.loupe;
+                let _ = settings::update(|saved| saved.magnifier = self.toggles.loupe);
             }
             Key::Snap => {
-                self.snap = !self.snap;
-                let snap = self.snap;
-                let _ = settings::update(|saved| saved.snap = snap);
+                self.toggles.snap = !self.toggles.snap;
+                let _ = settings::update(|saved| saved.snap = self.toggles.snap);
                 if !self.dragging && !self.selected {
-                    self.hover = if self.snap { self.target_at(self.cursor) } else { None };
+                    self.hover = if self.toggles.snap { self.target_at(self.cursor) } else { None };
                 }
             }
             Key::Repeat if !self.selected && !self.dragging => match self.last {
@@ -410,7 +450,7 @@ impl Selector {
                 return Response::PickColor(self.cursor);
             }
             Key::Space if self.dragging => {
-                self.space.get_or_insert(self.cursor);
+                self.moving = true;
                 return Response::Ignored;
             }
             Key::Action(action) if self.selected => return Response::Done(action),
@@ -452,15 +492,15 @@ impl Selector {
     #[cfg(windows)]
     pub fn lost_capture(&mut self) {
         self.dragging = false;
-        self.space = None;
+        self.moving = false;
         self.pressed = None;
         self.right_pressed = false;
     }
 
     /// Space released: dragging goes back to moving the corner.
     pub fn space_up(&mut self) {
-        if let Some((x, y)) = self.space.take() {
-            self.resize_offset = (self.end.0 - x, self.end.1 - y);
+        if std::mem::take(&mut self.moving) {
+            self.resize_offset = self.corner_offset();
         }
     }
 }
@@ -470,7 +510,24 @@ mod tests {
     use super::*;
 
     fn selector() -> Selector {
-        Selector::with((100, 80), vec![[10, 10, 50, 40], [0, 0, 100, 80]], Some([1, 2, 3, 4]), 3, true, true)
+        Selector::with((100, 80), vec![[10, 10, 50, 40], [0, 0, 100, 80]], Some([1, 2, 3, 4]), 3, Toggles::from(&settings::Settings::default()))
+    }
+
+    #[test]
+    fn guides_follow_the_pointer_until_release_without_changing_the_crop() {
+        let mut s = selector();
+        assert!(!settings::Settings::default().guides);
+        s.toggles.guides = true;
+        s.toggles.loupe = false;
+        assert_eq!(s.guides(), None);
+        s.pointer_move((12, 14), None);
+        assert_eq!(s.guides(), Some([[0, 14, 100, 15], [12, 0, 13, 80]]));
+        s.pointer_down((12, 14), None);
+        s.pointer_move((100, 80), None);
+        assert_eq!(s.guides(), Some([[0, 79, 100, 80], [99, 0, 100, 80]]));
+        s.pointer_up((100, 80), None);
+        assert_eq!(s.guides(), None);
+        assert_eq!(s.rect(), [12, 14, 100, 80]);
     }
 
     #[test]
@@ -504,6 +561,53 @@ mod tests {
         assert_eq!(s.live(), Some([0, 0, 100, 80]));
     }
 
+    #[test]
+    fn space_translated_selection_keeps_extent_slop_guard() {
+        for release_space in [false, true] {
+            let mut s = Selector::with((320, 240), vec![[0, 0, 320, 240]], None, 3, Toggles { snap: true, ..Default::default() });
+            s.pointer_down((10, 10), None);
+            s.pointer_move((100, 100), None);
+            s.key(Key::Space, Mods::default());
+            s.pointer_move((12, 12), None);
+            if release_space {
+                s.space_up();
+            }
+            s.pointer_up((12, 12), None);
+            assert_eq!(s.rect(), [0, 0, 90, 90]);
+            assert!(s.selected);
+        }
+    }
+
+    #[test]
+    fn unclamped_space_translation_keeps_extent_slop_guard_after_space_release() {
+        let target = [0, 0, 320, 240];
+        let mut s = Selector::with((320, 240), vec![target], None, 3, Toggles { snap: true, ..Default::default() });
+        s.pointer_down((100, 100), None);
+        s.pointer_move((150, 150), None);
+        s.key(Key::Space, Mods::default());
+        s.pointer_move((102, 102), None);
+        s.space_up();
+        assert_eq!(s.resize_offset, (None, None));
+        s.pointer_up((102, 102), None);
+        assert_eq!(s.rect(), [52, 52, 102, 102]);
+        assert!(s.selected);
+
+        // A fresh drag within the click tolerance still snaps.
+        s.pointer_down((100, 100), None);
+        s.pointer_move((102, 102), None);
+        s.pointer_up((102, 102), None);
+        assert_eq!(s.rect(), target);
+    }
+
+    #[test]
+    fn drags_without_last_pixel_is_edge_keep_the_last_pixel_exclusive() {
+        let mut s = Selector::with((320, 240), Vec::new(), None, 3, Toggles::default());
+        s.pointer_down((0, 0), None);
+        s.pointer_move((319, 239), None);
+        s.pointer_up((319, 239), None);
+        assert_eq!(s.rect(), [0, 0, 319, 239]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_click_replaces_the_selection_on_a_wayland_output() {
@@ -520,7 +624,7 @@ mod tests {
     #[test]
     fn wayland_click_selects_the_output_with_snapping_off() {
         let mut s = selector();
-        s.snap = false;
+        s.toggles.snap = false;
         s.instant = true;
         s.retarget((120, 90), vec![[0, 0, 120, 90]], None, 3);
         s.pointer_down((20, 20), None);
@@ -576,7 +680,7 @@ mod tests {
         assert_eq!(s.key(Key::Repeat, Mods::default()), Response::Quick);
         // A bare click on nothing selects nothing, so there is nothing to copy yet.
         let mut s = selector();
-        (s.instant, s.snap) = (true, false);
+        (s.instant, s.toggles.snap) = (true, false);
         s.pointer_down((10, 10), None);
         assert_eq!(s.pointer_up((10, 10), None), Response::Redraw);
     }
@@ -613,7 +717,7 @@ mod tests {
             ((80, 90), [30, 40, 80, 90]),
             ((400, 10), [270, 0, 320, 50]),
         ] {
-            let mut direct = Selector::with((320, 200), Vec::new(), None, 3, false, false);
+            let mut direct = Selector::with((320, 200), Vec::new(), None, 3, Toggles::default());
             direct.instant = true;
             direct.pointer_down((50, 50), None);
             direct.pointer_move((100, 100), None);
@@ -621,7 +725,7 @@ mod tests {
             assert_eq!(direct.pointer_up(release, None), Response::Quick);
             assert_eq!(direct.rect(), expected);
 
-            let mut with_motion = Selector::with((320, 200), Vec::new(), None, 3, false, false);
+            let mut with_motion = Selector::with((320, 200), Vec::new(), None, 3, Toggles::default());
             with_motion.instant = true;
             with_motion.pointer_down((50, 50), None);
             with_motion.pointer_move((100, 100), None);
@@ -633,13 +737,29 @@ mod tests {
     }
 
     #[test]
+    fn a_second_space_press_rebases_after_resizing_against_the_opposite_edge() {
+        let mut s = selector();
+        s.pointer_down((70, 40), None);
+        s.pointer_move((30, 20), None);
+        s.key(Key::Space, Mods::default());
+        s.pointer_move((100, 80), None);
+        s.space_up();
+        s.pointer_move((20, 10), None);
+        assert_eq!(s.rect(), [0, 0, 100, 80]);
+        s.key(Key::Space, Mods::default());
+        s.space_up();
+        s.pointer_up((21, 11), None);
+        assert_eq!(s.rect(), [1, 1, 100, 80]);
+    }
+
+    #[test]
     fn releasing_space_preserves_a_reverse_drag_at_the_edge() {
         for (release, expected) in [
             ((100, 20), [60, 20, 100, 40]),
             ((95, 20), [55, 20, 100, 40]),
         ] {
             let mut s = selector();
-            s.snap = false;
+            s.toggles.snap = false;
             s.pointer_down((70, 40), None);
             s.pointer_move((30, 20), None);
             s.key(Key::Space, Mods::default());
@@ -653,7 +773,7 @@ mod tests {
     #[test]
     fn repeat_rejects_invalid_regions_before_quick_actions() {
         for last in [[10, 10, 110, 40], [110, 10, 120, 40], [10, 10, 10, 40]] {
-            let mut s = Selector::with((100, 80), Vec::new(), Some(last), 3, true, true);
+            let mut s = Selector::with((100, 80), Vec::new(), Some(last), 3, Toggles::from(&settings::Settings::default()));
             s.instant = true;
             assert_eq!(s.key(Key::Repeat, Mods::default()), Response::Ignored);
             assert_eq!(s.key(Key::Right, Mods::default()), Response::Ignored);
@@ -773,6 +893,8 @@ mod tests {
         assert_eq!(from_keysym(Keysym::e, false, true), None);
         assert_eq!(from_keysym(Keysym::c, false, true), Some(Key::PickColor));
         assert_eq!(from_keysym(Keysym::C, false, true), Some(Key::PickColor));
+        assert_eq!(from_keysym(Keysym::g, false, true), Some(Key::Guides));
+        assert_eq!(from_keysym(Keysym::G, true, false), None);
         assert_eq!(from_keysym(Keysym::W, false, true), Some(Key::Snap));
         assert_eq!(from_keysym(Keysym::m, false, true), Some(Key::Magnifier));
         assert_eq!(from_keysym(Keysym::r, false, true), Some(Key::Repeat));

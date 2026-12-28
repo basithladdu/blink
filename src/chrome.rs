@@ -463,14 +463,15 @@ pub enum ThumbPart {
     PastePath,
     Edit,
     Save,
+    Pin,
     Gallery,
     Close,
 }
 
 #[cfg(windows)]
-const THUMB_PARTS: [(ThumbPart, (&str, f32)); 5] = [
+const THUMB_PARTS: [(ThumbPart, (&str, f32)); 6] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE),
-    (ThumbPart::Gallery, GALLERY),
+    (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY),
 ];
 /// Pictures drawn in a pile; the badge counts the rest.
 #[cfg(windows)]
@@ -565,16 +566,55 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, hot: Option<
             }
         }
     }
-    let close = if hot == Some(ThumbPart::Close) { PRIMARY_PRESSED } else { "#1f1f22" };
-    let cross = sprite(
-        &format!(r##"<circle cx="10" cy="10" r="10" fill="{close}"/><path d="M6.800 6.800l6.400 6.400M13.200 6.800l-6.400 6.400" stroke="{TEXT}" stroke-width="1.500" stroke-linecap="round"/>"##),
-        20., 20., scale, 0.,
-    );
+    let cross = cross(scale, hot == Some(ThumbPart::Close));
     let inset = out.inset;
     let px = |v: f32| (v * scale) as i32 + inset;
     over(&mut out, &cross, px(w - 32.), px(12.));
     if count > 1 {
         over(&mut out, &badge(scale, &count.to_string()), px(12.), px(12.));
+    }
+    out
+}
+
+#[cfg(windows)]
+fn cross(scale: f32, hot: bool) -> Sprite {
+    let fill = if hot { PRIMARY_PRESSED } else { "#1f1f22" };
+    sprite(
+        &format!(r##"<circle cx="10" cy="10" r="10" fill="{fill}"/><path d="M6.800 6.800l6.400 6.400M13.200 6.800l-6.400 6.400" stroke="{TEXT}" stroke-width="1.500" stroke-linecap="round"/>"##),
+        20., 20., scale, 0.,
+    )
+}
+
+/// Whether `p` is on the cross of a pinned picture of `size`, in physical pixels.
+#[cfg(windows)]
+pub fn on_pin_close(scale: f32, size: (i32, i32), p: (i32, i32)) -> bool {
+    let reach = (28. * scale) as i32;
+    p.0 >= size.0 - reach && p.0 < size.0 && p.1 >= 0 && p.1 < reach
+}
+
+/// A pinned picture at `size` physical pixels, with a thin edge, and a cross while `hot`.
+#[cfg(windows)]
+pub fn pin(scale: f32, picture: &image::RgbaImage, (w, h): (u32, u32), hot: bool, on_cross: bool) -> Sprite {
+    let mut rgba = if picture.dimensions() == (w, h) {
+        picture.clone()
+    } else {
+        image::imageops::resize(picture, w, h, image::imageops::FilterType::Triangle)
+    };
+    let edge = (scale.round() as u32).max(1);
+    for (x, y, pixel) in rgba.enumerate_pixels_mut() {
+        if x < edge || y < edge || x + edge >= w || y + edge >= h {
+            *pixel = image::Rgba([0x8a, 0x8a, 0x92, 255]);
+        } else if pixel.0[3] < 255 {
+            // Not fully clear, or clicks there would fall through to the window behind.
+            let a = u16::from(pixel.0[3]);
+            pixel.0 = [0, 1, 2].map(|c| (u16::from(pixel.0[c]) * a / 255) as u8).into_iter().chain([a.max(1) as u8]).collect::<Vec<_>>().try_into().unwrap();
+        }
+    }
+    let mut out = Sprite { width: w, height: h, rgba: rgba.into_raw(), inset: 0 };
+    let cross = cross(scale, on_cross);
+    let gap = (4. * scale) as u32;
+    if hot && w >= cross.width + gap && h >= cross.height + gap {
+        over(&mut out, &cross, (w - cross.width - gap) as i32, gap as i32);
     }
     out
 }
@@ -756,7 +796,14 @@ mod tests {
                 assert!(say(1., said).is_some(), "{said}");
             }
         }
-        assert!(say(1., "Copied. Press Ctrl + V to paste the words.").is_some());
+        for message in [
+            "Copied. Press Ctrl + V to paste the words.",
+            "QR code copied. Press Ctrl + V to paste what it says.",
+            "No words or QR code found there. Try a bigger box.",
+            "Could not pin the picture. Try again.",
+        ] {
+            assert!(say(1., message).is_some(), "{message}");
+        }
         assert!(say(1., "something else").is_none());
     }
 

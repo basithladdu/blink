@@ -45,8 +45,9 @@ pub(super) struct Overlay {
     line: Vec<Point>,
     drawing: bool,
     /// Snapping and the magnifier as saved: Freehand turns both off for itself.
-    saved: (bool, bool),
+    saved: Toggles,
     hint: Option<(Point, chrome::Sprite)>,
+    pub(super) painted_guides: Option<[Rect; 2]>,
 }
 
 /// Size-optimized builds do not vectorize this full-screen loop. SSE2 is baseline on x64.
@@ -139,7 +140,7 @@ impl Overlay {
             desktop,
             original,
             frame,
-            sel: Selector::with(size, targets.into_iter().map(to_rect).collect(), last.map(to_rect), slop, saved.snap, saved.magnifier),
+            sel: Selector::with(size, targets.into_iter().map(to_rect).collect(), last.map(to_rect), slop, saved.into()),
             actions: RECT::default(),
             bar_scale: 1.,
             buttons,
@@ -158,7 +159,8 @@ impl Overlay {
             several: false,
             line: Vec::new(),
             drawing: false,
-            saved: (saved.snap, saved.magnifier),
+            saved: saved.into(),
+            painted_guides: None,
         })
     }
 
@@ -185,8 +187,9 @@ impl Overlay {
         self.mode = mode;
         self.line.clear();
         let free = mode == Tool::Free;
-        self.sel.snap = !free && (self.saved.0 || mode == Tool::Long);
-        self.sel.loupe = !free && self.saved.1;
+        self.sel.toggles.snap = !free && (self.saved.snap || mode == Tool::Long);
+        self.sel.toggles.loupe = !free && self.saved.loupe;
+        self.sel.toggles.guides = !free && self.saved.guides;
         self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Words);
         self.hint = None;
         if mode == Tool::Long {
@@ -256,10 +259,16 @@ impl Overlay {
             let number = chrome::badge(self.scale_at(Point(shot.left, shot.top)), &(i + 1).to_string());
             pixels::blend(self.frame.dc, shot.left + 6, shot.top + 6, &number);
         }
+        self.painted_guides = self.sel.guides();
+        if let Some(lines) = self.painted_guides {
+            for line in lines {
+                fill(self.frame.dc, from_rect(line), ACCENT);
+            }
+        }
         if let Some(live) = live {
             paint_selection(self.frame.dc, self, live);
         }
-        if !self.sel.selected && self.sel.loupe {
+        if !self.sel.selected && self.sel.toggles.loupe {
             paint_loupe(self.frame.dc, self);
         }
         if self.drawing {
@@ -874,8 +883,22 @@ fn copy_words(hwnd: HWND) {
     close(hwnd, true);
     // Reading takes a moment, so it stays off this thread.
     run_worker(move || {
-        let message = match crate::ocr::recognize(&image) {
-            Ok(text) if text.is_empty() => "No words found there. Try a bigger box.".to_owned(),
+        let codes = crate::ocr::codes(&image);
+        let covered: f32 = codes.iter().map(|(_, c)| (c[2] - c[0]) * (c[3] - c[1])).sum::<f32>() / (image.width() * image.height()) as f32;
+        let link = codes.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n");
+        // A box drawn round a QR code wants only what the code says.
+        let read = if covered > 0.2 { Ok(String::new()) } else { crate::ocr::recognize(&image) };
+        let read = if link.is_empty() {
+            read
+        } else {
+            Ok(format!("{}\n{link}", read.unwrap_or_default()).trim().to_owned())
+        };
+        let message = match read {
+            Ok(text) if !link.is_empty() && pixels::copy_text_from_worker(&text) => {
+                // Copied, never opened: a code can hide a bad link.
+                "QR code copied. Press Ctrl + V to paste what it says.".to_owned()
+            }
+            Ok(text) if text.is_empty() => "No words or QR code found there. Try a bigger box.".to_owned(),
             Ok(text) if pixels::copy_text_from_worker(&text) => "Copied. Press Ctrl + V to paste the words.".to_owned(),
             Ok(_) => "Could not copy the words. Try again.".to_owned(),
             Err(error) => error,
@@ -1403,20 +1426,21 @@ pub(super) fn pointer(hwnd: HWND, phase: u32, p: Point) {
     }
 }
 
-/// Acts on what the selector says an event did. `before` is where the pointer was, for
-/// repainting only the magnifier when nothing else changed: a full-screen repaint per mouse
-/// move is wasted work on large desktops.
+/// Invalidate both magnifier positions. The paint handler tracks guide strips separately
+/// because Windows combines invalidated rectangles into a single bounding box.
 pub(super) fn respond(hwnd: HWND, response: Response, before: Point) {
     match response {
         Response::Ignored => {}
         Response::Cursor => APP.with(|app| {
             let app = app.borrow();
-            let Some(overlay) = app.overlay.as_ref().filter(|o| o.sel.loupe) else {
-                return;
-            };
-            for at in [before, Point(overlay.sel.cursor.0, overlay.sel.cursor.1)] {
-                let r = loupe_rect(overlay, at);
-                unsafe { InvalidateRect(hwnd, &r, 0) };
+            let Some(overlay) = app.overlay.as_ref() else { return };
+            let (x, y) = overlay.sel.cursor;
+            if overlay.sel.toggles.loupe {
+                for at in [before, Point(x, y)] {
+                    unsafe { InvalidateRect(hwnd, &loupe_rect(overlay, at), 0) };
+                }
+            } else if overlay.sel.toggles.guides {
+                unsafe { InvalidateRect(hwnd, &rect(x, y, 1, 1), 0) };
             }
         }),
         Response::Redraw => {
@@ -1526,8 +1550,8 @@ pub(super) fn overlay_key(hwnd: HWND, key: u32) {
         VK_C if ctrl_only() => Key::Action(Action::Copy),
         VK_S if ctrl_only() => Key::Action(Action::Save),
         VK_E if ctrl_only() => Key::Action(Action::Edit),
-        VK_C if !held(VK_CONTROL) && !held(VK_MENU)
-            && !held(VK_LWIN) && !held(VK_RWIN) => Key::PickColor,
+        VK_C if plain() => Key::PickColor,
+        VK_L if plain() => Key::Guides,
         VK_SPACE => Key::Space,
         VK_TAB => Key::Tab,
         VK_LEFT => Key::Left,
@@ -1547,11 +1571,11 @@ pub(super) fn overlay_key(hwnd: HWND, key: u32) {
         Some((overlay.sel.key(key, mods), before))
     });
     if let Some((response, before)) = event {
-        if response == Response::Redraw && matches!(key, Key::Magnifier | Key::Snap) {
+        if response == Response::Redraw && matches!(key, Key::Magnifier | Key::Snap | Key::Guides) {
             refresh_capture_settings();
             APP.with(|app| {
                 if let Some(overlay) = app.borrow_mut().overlay.as_mut().filter(|o| o.mode != Tool::Free) {
-                    overlay.saved = (overlay.sel.snap, overlay.sel.loupe);
+                    overlay.saved = overlay.sel.toggles;
                 }
             });
         }

@@ -430,6 +430,14 @@ fn act(part: ThumbPart) {
                 notify_error("Could not open the editor.");
             }
         }
+        ThumbPart::Pin if !files.is_empty() => {
+            hide();
+            // The newest one on top of a pile.
+            match files.last().map(image::open) {
+                Some(Ok(image)) => pin::open(image.into_rgba8()),
+                _ => notify_error("Could not open the picture."),
+            }
+        }
         ThumbPart::Save if !files.is_empty() => {
             hide();
             let tray = APP.with(|app| app.borrow().tray);

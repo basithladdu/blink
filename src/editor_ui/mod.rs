@@ -66,7 +66,7 @@ enum Tool {
     Pen,
     Highlight,
     Arrow,
-    Rectangle,
+    Shapes,
     Text,
     Redact,
     Crop,
@@ -82,7 +82,7 @@ const TOOLS: [(Tool, &str, &str, &str, &str); 12] = [
     (Tool::Pen, "pen.svg", "Pen", "2", "P"),
     (Tool::Highlight, "highlight.svg", "Highlight", "3", "H"),
     (Tool::Arrow, "arrow.svg", "Arrow", "4", "A"),
-    (Tool::Rectangle, "rectangle.svg", "Rectangle", "5", "U"),
+    (Tool::Shapes, "rectangle.svg", "Shapes", "5", "U"),
     (Tool::Text, "text.svg", "Text", "6", "X"),
     (Tool::Redact, "redact.svg", "Redact", "7", "R"),
     (Tool::Crop, "crop.svg", "Crop", "8", "C"),
@@ -90,6 +90,19 @@ const TOOLS: [(Tool, &str, &str, &str, &str); 12] = [
     (Tool::Spotlight, "spotlight.svg", "Spotlight", "", "S"),
     (Tool::Step, "step.svg", "Numbered step", "", "N"),
     (Tool::ColorPicker, "eyedropper.svg", "Color picker", "", "I"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ShapeTool {
+    Rectangle,
+    Circle,
+    Line,
+}
+
+const SHAPES: [(ShapeTool, &str, &str); 3] = [
+    (ShapeTool::Rectangle, "rectangle.svg", "Rectangle"),
+    (ShapeTool::Circle, "circle.svg", "Circle"),
+    (ShapeTool::Line, "line.svg", "Line"),
 ];
 
 const ASPECTS: [(&str, Option<f32>); 5] = [
@@ -307,8 +320,8 @@ pub enum Output {
     Save { format: Format, ask: bool },
 }
 
-/// Receives the composed image and requested output action. Returns success.
-pub type OutputHandler = Rc<dyn Fn(RgbaImage, Output, &mut Window, &mut App) -> bool>;
+/// Resolves after the copy or save finishes. Opening a dialog isn't a successful save.
+pub type OutputHandler = Rc<dyn Fn(RgbaImage, Output, &mut Window, &mut App) -> gpui::Task<bool>>;
 
 /// What the editor needs from its platform shell.
 pub struct Hooks {
@@ -335,6 +348,12 @@ struct OcrPrompt {
     choice: OcrEngine,
     installed: bool,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiscardChoice {
+    Cancel,
+    Discard,
 }
 
 /// Active text-annotation edit state. Byte ranges are UTF-8 offsets into that shape's text.
@@ -597,8 +616,12 @@ pub struct EditorView {
     focus: FocusHandle,
     controls: [FocusHandle; Control::COUNT],
     tool: Tool,
+    shape_tool: ShapeTool,
     /// Stroke color and size for new drawings.
     color: u32,
+    fill: Option<u32>,
+    text_background: Option<u32>,
+    editing_fill: bool,
     highlight: u32,
     size: f32,
     redact: RedactStyle,
@@ -631,6 +654,7 @@ pub struct EditorView {
     picked_color: Option<u32>,
     format_menu: bool,
     shortcuts: bool,
+    discard_choice: Option<DiscardChoice>,
     ocr_prompt: Option<OcrPrompt>,
     ocr_status: Option<&'static str>,
     /// Copy shows a short confirmation ("Copied", "Copied text", "Copied #RRGGBB") briefly; the
@@ -680,7 +704,11 @@ impl EditorView {
             focus,
             controls: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             tool: Tool::Arrow,
+            shape_tool: ShapeTool::Rectangle,
             color: COLORS[0],
+            fill: None,
+            text_background: None,
+            editing_fill: false,
             highlight: COLORS[2],
             // The ShareX profile's 4 px strokes.
             size: 4.,
@@ -706,6 +734,7 @@ impl EditorView {
             picked_color: None,
             format_menu: false,
             shortcuts: false,
+            discard_choice: None,
             ocr_prompt: None,
             ocr_status: None,
             copied: None,
@@ -808,10 +837,13 @@ impl EditorView {
     fn confirm(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.copies += 1;
         let copy = self.copies;
-        self.copied = Some((copy, label.into()));
+        let label = label.into();
+        // Long enough to read: a sentence stays longer than a word.
+        let shown = Duration::from_millis(1600.max(label.len() as u64 * 90));
+        self.copied = Some((copy, label));
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(1600)).await;
+            cx.background_executor().timer(shown).await;
             let _ = this.update(cx, |this, cx| {
                 if this.copied.as_ref().map(|(n, _)| *n) == Some(copy) {
                     this.copied = None;
@@ -830,10 +862,17 @@ impl EditorView {
         let tool = TOOLS.iter().position(|t| t.0 == self.tool).unwrap_or(3);
         let redact = REDACT_STYLES.iter().position(|r| r.0 == self.redact).unwrap_or(0);
         let format = Format::ALL.iter().position(|&f| f == self.format).unwrap_or(0);
-        format!(
-            "tool={tool} color={:06x} highlight={:06x} size={} redact={redact} strength={} format={format}",
+        let shape = SHAPES.iter().position(|s| s.0 == self.shape_tool).unwrap();
+        let mut line = format!(
+            "tool={tool} shape={shape} color={:06x} highlight={:06x} size={} redact={redact} strength={} format={format}",
             self.color, self.highlight, self.size, self.strength
-        )
+        );
+        for (key, color) in [("fill", self.fill), ("text-bg", self.text_background)] {
+            if let Some(color) = color {
+                line.push_str(&format!(" {key}={color:06x}"));
+            }
+        }
+        line
     }
 
     /// Applies a line from `prefs_line`; unknown or invalid pairs keep their defaults. Crop and
@@ -849,7 +888,14 @@ impl EditorView {
                         self.tool = tool;
                     }
                 }
+                "shape" => {
+                    if let Some(&(shape, ..)) = index.and_then(|i| SHAPES.get(i)) {
+                        self.shape_tool = shape;
+                    }
+                }
                 "color" => self.color = u32::from_str_radix(value, 16).unwrap_or(self.color),
+                "fill" => self.fill = u32::from_str_radix(value, 16).ok(),
+                "text-bg" => self.text_background = u32::from_str_radix(value, 16).ok(),
                 "highlight" => {
                     self.highlight = u32::from_str_radix(value, 16).unwrap_or(self.highlight)
                 }
@@ -1003,7 +1049,7 @@ impl EditorView {
         }
         self.finish_text(window);
         let len = match self.model.doc().shapes.get(index).map(|s| &s.kind) {
-            Some(Kind::Text(_, text)) => text.len(),
+            Some(Kind::Text(_, text, _)) => text.len(),
             _ => return,
         };
         self.typing = Some(TextEdit {
@@ -1030,7 +1076,7 @@ impl EditorView {
     pub(super) fn active_text(&self) -> Option<(&TextEdit, &str)> {
         let edit = self.typing.as_ref()?;
         match self.model.doc().shapes.get(edit.index).map(|s| &s.kind) {
-            Some(Kind::Text(_, text)) => Some((edit, text.as_str())),
+            Some(Kind::Text(_, text, _)) => Some((edit, text.as_str())),
             _ => None,
         }
     }
@@ -1043,7 +1089,7 @@ impl EditorView {
         if index >= self.model.doc().shapes.len() {
             return false;
         }
-        if let Kind::Text(_, text) = &mut self.model.edit().shapes[index].kind {
+        if let Kind::Text(_, text, _) = &mut self.model.edit().shapes[index].kind {
             f(edit, text)
         } else {
             false
@@ -1054,7 +1100,7 @@ impl EditorView {
         let Some(edit) = &mut self.typing else {
             return false;
         };
-        let Some(Kind::Text(_, text)) = self.model.doc().shapes.get(edit.index).map(|s| &s.kind) else {
+        let Some(Kind::Text(_, text, _)) = self.model.doc().shapes.get(edit.index).map(|s| &s.kind) else {
             return false;
         };
         f(edit, text)
@@ -1067,6 +1113,8 @@ impl EditorView {
             if self.model.doc().shapes.get(edit.index).is_some_and(|s| !s.is_visible()) {
                 self.model.edit().shapes.remove(edit.index);
                 self.selected = None;
+                self.picker = None;
+                self.editing_fill = false;
             }
             self.model.commit();
         }
@@ -1074,6 +1122,10 @@ impl EditorView {
 
     fn selected_shape(&self) -> Option<&Shape> {
         self.selected.and_then(|i| self.model.doc().shapes.get(i))
+    }
+
+    fn styling_text(&self) -> bool {
+        self.selected_shape().map_or(self.tool == Tool::Text, |s| matches!(s.kind, Kind::Text(..)))
     }
 
     /// Applies `f` to the selected shape as one undo step.
@@ -1093,10 +1145,17 @@ impl EditorView {
         let (kind, color) = match self.tool {
             Tool::Pen => (Kind::Pen(vec![start]), self.color),
             Tool::Arrow => (Kind::Arrow(start, start), self.color),
-            Tool::Rectangle => (Kind::Rectangle(rect), self.color),
+            Tool::Shapes => {
+                let kind = match self.shape_tool {
+                    ShapeTool::Rectangle => Kind::Rectangle(rect, self.fill),
+                    ShapeTool::Circle => Kind::Circle(rect, self.fill),
+                    ShapeTool::Line => Kind::Line(start, start),
+                };
+                (kind, self.color)
+            }
             Tool::Highlight => (Kind::Highlight(rect), self.highlight),
             Tool::Redact => (Kind::Redact(rect, self.redact, self.strength, self.outside), 0),
-            Tool::Text => (Kind::Text(start, String::new()), self.color),
+            Tool::Text => (Kind::Text(start, String::new(), self.text_background), self.color),
             // Numbers continue from the highest marker, so deleting one never renumbers others.
             Tool::Step => {
                 let next = self
@@ -1137,6 +1196,7 @@ impl EditorView {
         self.hover_sample = None;
         self.picker = None;
         self.tool = tool;
+        self.editing_fill = false;
         self.store_prefs();
         self.changed(window, cx);
     }
@@ -1210,7 +1270,7 @@ impl Render for EditorView {
                 return;
             }
             if event.pressed_button == Some(MouseButton::Left) {
-                this.drag_to(event.position, bounds, window, cx);
+                this.drag_to(event.position, event.modifiers.shift, bounds, window, cx);
             } else {
                 this.release(None, window, cx);
             }
@@ -1300,7 +1360,9 @@ impl Render for EditorView {
                 if paths.paths().iter().any(|path| crate::win::dragged(path)) {
                     return;
                 }
-                if let Some(image) = paths.paths().iter().find_map(|path| image::open(path).ok()) {
+                if this.discard_choice.is_none()
+                    && let Some(image) = paths.paths().iter().find_map(|path| image::open(path).ok())
+                {
                     this.input();
                     let at = this.to_work(bounds, window.mouse_position());
                     this.add_layer(image.into_rgba8(), at, window, cx);
@@ -1350,7 +1412,8 @@ impl Render for EditorView {
             .child(div().absolute().right(px(12.)).bottom(px(12.)).child(self.zoom_pill(zoom, scale, cx)))
             .when(self.star.showing, |s| s.child(div().absolute().left(px(12.)).bottom(px(12.)).child(self.star_card(cx))))
             .when_some(self.ocr_prompt.as_ref(), |s, prompt| s.child(self.ocr_panel(prompt, window, cx)))
-            .when(self.shortcuts, |s| s.child(self.shortcuts_panel(cx)));
+            .when(self.shortcuts, |s| s.child(self.shortcuts_panel(cx)))
+            .when_some(self.discard_choice, |s, choice| s.child(self.discard_panel(choice, cx)));
         #[cfg(target_os = "linux")]
         let view = view.children(Self::resize_handles(window));
         let shapes = self.model.doc().shapes.len();
@@ -1451,7 +1514,7 @@ impl EntityInputHandler for EditorView {
             return None;
         }
         let shape = self.model.oriented(index);
-        let Kind::Text(at, text) = &shape.kind else {
+        let Kind::Text(at, text, _) = &shape.kind else {
             return None;
         };
         let range = range_from_utf16(text, &range_utf16);
@@ -1474,7 +1537,7 @@ impl EntityInputHandler for EditorView {
             return None;
         }
         let shape = self.model.oriented(index);
-        let Kind::Text(at, text) = &shape.kind else {
+        let Kind::Text(at, text, _) = &shape.kind else {
             return None;
         };
         let (bounds, _) = self.layout(window.viewport_size(), window.scale_factor());
@@ -1506,7 +1569,7 @@ pub fn preview(image: RgbaImage, name: String, output: std::path::PathBuf) {
                 image.width(),
                 image.height()
             );
-            saved
+            gpui::Task::ready(saved)
         });
         let hooks = Hooks {
             output: on_output,

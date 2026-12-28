@@ -30,19 +30,20 @@
 | **Full screen** | One screen, or all of them together. |
 | **Same area** | The last box again, in one click. |
 | **Long page** | Blink scrolls down and joins it into one picture. Pages with moving parts may stop early. |
-| **Copy words** | Drag over any text, even in a photo or a video. Paste it as text. |
+| **Copy words** | Drag over any text, even in a photo or a video, or over a QR code. Paste it as text. |
 | **Several** | Drag as many boxes as you want, press <kbd>Enter</kbd>, paste them all at once. |
 | **In 3 seconds** | Time to open a menu first. |
 
 ## Let go. It is copied.
 
-<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit, Save and Gallery">
+<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit, Save, Pin and Gallery">
 
 A small picture waits in the corner:
 
 - **Click it** to paste where you were typing.
 - **Drag it** into Claude, WhatsApp, an email or a folder.
 - **Take a few in a row** and they pile up, on top of your other windows. Drag the pile and they all go together.
+- **Pin** keeps the picture on top of your other windows. Drag to move it, scroll to resize it, press the cross to close it.
 - **Paste path** for a code editor. In a terminal, <kbd>Ctrl</kbd> + <kbd>V</kbd> gives you the file path by itself.
 
 It never presses Send.
@@ -53,7 +54,13 @@ It never presses Send.
 
 <div align="center"><img src=".github/assets/editor.png" width="820" alt="The editor, with an arrow and a hidden phone number on a picture"></div>
 
-Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Hide phone numbers and names before you share. Then hold **Drag** and pull the finished picture into any app.
+Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Then hold **Drag** and pull the finished picture into any app.
+
+### Hide private details
+
+<div align="center"><img src=".github/assets/hide.png" width="640" alt="An email address, a phone number and three secret keys covered in black"></div>
+
+Press <kbd>7</kbd> in the editor, then **Hide private details**. Blink covers email addresses, phone, card and Aadhaar numbers, passwords and secret keys in black. It also covers long text it cannot read, in case that is a key. Reading happens on your PC. It can miss something, so check the picture before you share it.
 
 ## Find it later
 
@@ -136,7 +143,7 @@ The installer is made with [NSIS](https://nsis.sourceforge.io) from `packaging/w
 
 [GNU AGPL, version 3 only](LICENSE), the same as enquadre. You may use, change and share Blink. If you share a changed version, share its code too.
 
-Copyright © 2026 Microck, for enquadre. Changes © 2026 WEDEVIT. Editor layout inspired by [edit.here](https://github.com/opencoredev/edit.here) (MIT). Icons from [Hugeicons](https://hugeicons.com) (MIT). Sounds from [cuelume](https://github.com/danielwh2/cuelume) (MIT). Fonts: Inter, [Ioskeley Mono](https://github.com/ahatem/IoskeleyMono) and Bricolage Grotesque (OFL). Snipping Tool is made by Microsoft, which has no part in Blink.
+Copyright © 2026 Microck, for enquadre. Changes © 2026 WEDEVIT. Editor layout inspired by [edit.here](https://github.com/opencoredev/edit.here) (MIT). Icons from [Hugeicons](https://hugeicons.com) (MIT). QR codes are read with [rqrr](https://github.com/WanzenBug/rqrr) ([MIT](assets/rqrr-LICENSE-MIT.txt)). Sounds from [cuelume](https://github.com/danielwh2/cuelume) (MIT). Fonts: Inter, [Ioskeley Mono](https://github.com/ahatem/IoskeleyMono) and Bricolage Grotesque (OFL). Snipping Tool is made by Microsoft, which has no part in Blink.
 
 <div align="center">
 <br>

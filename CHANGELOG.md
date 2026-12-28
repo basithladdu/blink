@@ -4,6 +4,14 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.3.0, 28 December 2026
+
+- Pin: keep a screenshot on top of your other windows. Drag to move it, scroll to resize it.
+- Hide private details: covers emails, phone, card and ID numbers, passwords and secret keys in one click.
+- Copy words also reads QR codes. The link is copied, never opened.
+- From enquadre: circles, lines, filled shapes, a background behind text, crosshair guides, and a question before Esc throws your edits away. In Blink the guides are on L, because G opens the gallery.
+- Built on enquadre's code of 28 December 2026.
+
 ### 0.2.0, 27 December 2026
 
 First public version, built on enquadre 0.1.21. Windows only.
@@ -17,6 +25,20 @@ First public version, built on enquadre 0.1.21. Windows only.
 - Blink never checks enquadre's server for updates.
 
 ## enquadre
+
+### After 0.1.22, not released by enquadre yet
+
+- Press G on the capture screen to show or hide crosshair guides. They follow the pointer while you frame a region.
+- On X11, selecting and copying a capture no longer rearranges tiled windows while the editor is prepared.
+- Text annotations keep the same letter size and baseline when a line includes emoji, Chinese, Japanese, or Korean characters.
+- On Linux, 😀, ❤️ and other emoji in text annotations keep their colors when Noto Color Emoji is installed.
+
+### 0.1.22
+
+- On X11, shortcuts on the capture screen follow the active keyboard layout, even if you switch layouts during a capture.
+- On X11, dragging to the right or bottom edge now includes the last column or row of pixels.
+- On macOS, Snap to windows now highlights and selects the window under the pointer even when the Dock is visible.
+- On X11, press R to reuse the last region when you start a new capture with `Enquadre --capture`.
 
 ### 0.1.21
 

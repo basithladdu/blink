@@ -954,11 +954,13 @@ pub(super) mod platform {
 pub(super) mod platform {
     use objc2_app_kit::{NSEvent, NSScreen};
     use objc2::MainThreadMarker;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
 
     pub fn notify(message: &str) {
         use block2::RcBlock;
         use objc2::runtime::Bool;
-        use objc2_foundation::{NSBundle, NSError, NSString, NSUUID, ns_string};
+        use objc2_foundation::{NSBundle, NSError, NSUUID};
         use objc2_user_notifications::{
             UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest, UNUserNotificationCenter,
         };
@@ -996,13 +998,13 @@ pub(super) mod platform {
         }
     }
 
-    /// Visible windows of other processes, front to back, as (x, y, width, height) in points
-    /// with a top-left origin. One window-list call: `xcap`'s windows look the whole list up
-    /// again for every property, which took about 100 ms per capture.
-    pub fn windows() -> Vec<(i32, i32, i32, i32)> {
-        use objc2::runtime::AnyObject;
+    /// (x, y, width, height) in global screen points with a top-left origin.
+    type WindowBounds = (i32, i32, i32, i32);
+
+    /// Visible windows of other processes, front to back. One window-list call: `xcap`'s windows
+    /// look the whole list up again for every property, which took about 100 ms per capture.
+    pub fn windows(display: WindowBounds) -> Vec<WindowBounds> {
         use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption};
-        use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, ns_string};
         let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
         let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
             return Vec::new();
@@ -1010,10 +1012,17 @@ pub(super) mod platform {
         // CFArray and CFDictionary are toll-free bridged to their Foundation counterparts.
         let list: &NSArray<NSDictionary<NSString, AnyObject>> =
             unsafe { &*(objc2_core_foundation::CFRetained::as_ptr(&list).as_ptr() as *const _) };
+        snap_window_bounds(list, display)
+    }
+
+    fn snap_window_bounds(list: &NSArray<NSDictionary<NSString, AnyObject>>, display: WindowBounds) -> Vec<WindowBounds> {
+        use objc2_core_graphics::{CGWindowLevelForKey, CGWindowLevelKey};
+
         let number = |d: &NSDictionary<NSString, AnyObject>, key: &NSString| {
             d.objectForKey(key).and_then(|v| v.downcast::<NSNumber>().ok()).map(|n| n.doubleValue())
         };
         let own = f64::from(std::process::id());
+        let dock_level = f64::from(CGWindowLevelForKey(CGWindowLevelKey::DockWindowLevelKey));
         list.iter()
             .filter_map(|w| {
                 // Windows hidden from capture (sharing state 0) and the menu bar's status
@@ -1030,14 +1039,51 @@ pub(super) mod platform {
                 }
                 let bounds = w.objectForKey(ns_string!("kCGWindowBounds"))?.downcast::<NSDictionary>().ok()?;
                 let bounds: &NSDictionary<NSString, AnyObject> = unsafe { &*(&*bounds as *const NSDictionary as *const _) };
-                Some((
+                let rect = (
                     number(bounds, ns_string!("X"))? as i32,
                     number(bounds, ns_string!("Y"))? as i32,
                     number(bounds, ns_string!("Width"))? as i32,
                     number(bounds, ns_string!("Height"))? as i32,
-                ))
+                );
+                // The visible Dock covers the display with a transparent window above normal
+                // apps. Smaller panels can use the same level and should still be selectable.
+                if rect == display && number(&w, ns_string!("kCGWindowLayer")) == Some(dock_level) {
+                    return None;
+                }
+                Some(rect)
             })
             .collect()
+    }
+
+    #[test]
+    fn visible_dock_does_not_cover_snap_targets() {
+        use objc2_core_graphics::{kCGDockWindowLevel, kCGFloatingWindowLevel, kCGNormalWindowLevel};
+
+        let window = |layer, (x, y, width, height)| {
+            let bounds = NSDictionary::<NSString, NSNumber>::from_slices(
+                &[ns_string!("X"), ns_string!("Y"), ns_string!("Width"), ns_string!("Height")],
+                &[&NSNumber::new_i32(x), &NSNumber::new_i32(y), &NSNumber::new_i32(width), &NSNumber::new_i32(height)],
+            );
+            NSDictionary::<NSString, AnyObject>::from_slices(
+                &[
+                    ns_string!("kCGWindowOwnerPID"), ns_string!("kCGWindowSharingState"),
+                    ns_string!("kCGWindowLayer"), ns_string!("kCGWindowBounds"),
+                ],
+                &[&NSNumber::new_u32(std::process::id() + 1), &NSNumber::new_i32(1), &NSNumber::new_i32(layer), &bounds],
+            )
+        };
+        let screen = (0, 0, 1512, 982);
+        let overlay = (450, 350, 320, 232);
+        let panel = (100, 100, 400, 300);
+        let editor = (0, 30, 1512, 875);
+        let list = NSArray::from_retained_slice(&[
+            window(kCGDockWindowLevel, overlay),
+            window(kCGDockWindowLevel, screen),
+            window(kCGFloatingWindowLevel, panel),
+            window(kCGNormalWindowLevel, editor),
+            window(kCGNormalWindowLevel, screen),
+        ]);
+        assert_eq!(snap_window_bounds(&list, screen), [overlay, panel, editor, screen]);
     }
 
     /// Native screen origins are global; GPUI's Mac display bounds are screen-local.

@@ -17,6 +17,7 @@ mod paddle;
 #[cfg_attr(windows, allow(dead_code))]
 mod protocol;
 mod render;
+mod secrets;
 mod selector;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod settings;

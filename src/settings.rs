@@ -17,6 +17,7 @@ pub struct Settings {
     pub snap: bool,
     /// Show the magnifier next to the pointer on the capture screen.
     pub magnifier: bool,
+    pub guides: bool,
     /// Draw the mouse pointer into captures.
     pub cursor: bool,
     /// Capture-bar buttons show only their icons, without labels.
@@ -27,6 +28,8 @@ pub struct Settings {
     pub folder: Option<PathBuf>,
     /// Ask where to save with a dialog; when false, Save writes directly to `save_folder()`.
     pub ask_save: bool,
+    /// Ask before Escape discards unsaved edits. Configurable only in settings.txt.
+    pub confirm_discard: bool,
     /// The editor's last tool, colors and sizes (`editor_ui::Prefs`), stored opaquely.
     pub editor: Option<String>,
     /// Which shortcut copies as soon as a selection is made, skipping the action bar.
@@ -54,8 +57,7 @@ pub struct Settings {
     pub notifications: bool,
     /// macOS: show Blink in the Dock in addition to the menu bar.
     pub dock_icon: bool,
-    /// Wayland: the last region used and its output's name, for R (each capture there is a
-    /// fresh process, so it can't stay in memory).
+    /// Last region and output for R across Wayland and standalone X11 capture processes.
     pub region: Option<(String, [i32; 4])>,
     /// Copies and saves made from the editor, counted until the star reminder is answered
     /// (`editor_ui::star_wait`). Internal state, not an option.
@@ -192,11 +194,13 @@ impl Default for Settings {
             hotkey: None,
             snap: true,
             magnifier: true,
+            guides: false,
             cursor: false,
             icon_only: false,
             quality: 92,
             folder: None,
             ask_save: true,
+            confirm_discard: true,
             editor: None,
             region: None,
             after: None,
@@ -287,6 +291,11 @@ fn update_file<T>(path: &std::path::Path, change: impl FnOnce(&mut Settings) -> 
         Err(e) => return Err(e),
     };
     let answer = change(&mut settings);
+    if let Some((name, _)) = &settings.region
+        && name.contains(['\n', '\r'])
+    {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "monitor name contains a line break"));
+    }
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(format(&settings).as_bytes())?;
     temp.persist(path)?;
@@ -307,6 +316,7 @@ fn parse(text: &str) -> Settings {
             }
             "hotkey" if !value.is_empty() => settings.hotkey = Some(value.to_owned()),
             "snap" => settings.snap = value == "on",
+            "guides" => settings.guides = value == "on",
             "magnifier" => settings.magnifier = value == "on",
             "cursor" => settings.cursor = value == "on",
             "icon-only" => settings.icon_only = value == "on",
@@ -320,6 +330,7 @@ fn parse(text: &str) -> Settings {
             }
             "folder" if !value.is_empty() => settings.folder = Some(value.into()),
             "ask-save" => settings.ask_save = value == "on",
+            "confirm-discard" => settings.confirm_discard = value != "off",
             "editor" if !value.is_empty() => settings.editor = Some(value.to_owned()),
             "quick-copy" => settings.quick_copy = parse_quick(value),
             "quick-save" => settings.quick_save = parse_quick(value),
@@ -345,18 +356,25 @@ fn parse(text: &str) -> Settings {
             "thumb" => settings.thumb = value == "on",
             "check-updates" => settings.check_updates = value == "on",
             "region" => {
-                let parts: Vec<&str> = value.split(' ').collect();
-                if let [name, rest @ ..] = &parts[..]
-                    && let Ok(r) = rest.iter().map(|v| v.parse()).collect::<Result<Vec<i32>, _>>()
-                    && let Ok(r) = <[i32; 4]>::try_from(r)
-                {
-                    settings.region = Some((name.to_string(), r));
+                if let Some(region) = parse_region(value) {
+                    settings.region = Some(region);
                 }
             }
             _ => {}
         }
     }
     settings
+}
+
+fn parse_region(value: &str) -> Option<(String, [i32; 4])> {
+    // RandR monitor names can contain spaces. Only the last four fields are coordinates.
+    let mut fields = value.rsplitn(5, ' ');
+    let mut rect = [0; 4];
+    for coordinate in rect.iter_mut().rev() {
+        *coordinate = fields.next()?.parse().ok()?;
+    }
+    let name = fields.next()?;
+    (!name.contains('\r')).then(|| (name.to_owned(), rect))
 }
 
 fn parse_quick(value: &str) -> Quick {
@@ -384,6 +402,7 @@ fn format(settings: &Settings) -> String {
         text += &format!("hotkey {hotkey}\n");
     }
     text += &format!("snap {}\n", if settings.snap { "on" } else { "off" });
+    text += &format!("guides {}\n", if settings.guides { "on" } else { "off" });
     text += &format!("magnifier {}\n", if settings.magnifier { "on" } else { "off" });
     text += &format!("cursor {}\n", if settings.cursor { "on" } else { "off" });
     text += &format!("icon-only {}\n", if settings.icon_only { "on" } else { "off" });
@@ -410,6 +429,7 @@ fn format(settings: &Settings) -> String {
         text += &format!("folder {}\n", folder.display());
     }
     text += &format!("ask-save {}\n", if settings.ask_save { "on" } else { "off" });
+    text += &format!("confirm-discard {}\n", if settings.confirm_discard { "on" } else { "off" });
     if let Some(after) = &settings.after {
         text += &format!("after {after}\n");
     }
@@ -438,6 +458,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saved_region_keeps_the_monitor_name_and_coordinates_between_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.txt");
+        let region = ("HDMI 1".to_owned(), [56, 48, 64, 56]);
+        update_file(&path, |s| s.region = Some(region.clone())).unwrap();
+        update_file(&path, |s| s.snap = false).unwrap();
+        let saved = load_file(&path).unwrap();
+        assert_eq!(saved.region, Some(region));
+        assert!(!saved.snap);
+    }
+
+    #[test]
+    fn a_malformed_region_does_not_clear_an_unnamed_output() {
+        let saved = parse("region  1 2 3 4\nregion screen 5 6 broken 8\nregion bad\rname 5 6 7 8\n");
+        assert_eq!(saved.region, Some((String::new(), [1, 2, 3, 4])));
+    }
+
+    #[test]
+    fn monitor_names_cannot_add_settings_lines_or_erase_the_last_region() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.txt");
+        let previous = ("screen".to_owned(), [1, 2, 3, 4]);
+        update_file(&path, |s| s.region = Some(previous.clone())).unwrap();
+        for name in ["screen\nafter echo", "screen\r"] {
+            let error = update_file(&path, |s| s.region = Some((name.into(), [5, 6, 7, 8]))).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        }
+        let saved = load_file(&path).unwrap();
+        assert_eq!(saved.after, None);
+        assert_eq!(saved.region, Some(previous));
+    }
+
+    #[test]
     fn concurrent_updates_keep_every_change() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.txt");
@@ -464,11 +517,13 @@ mod tests {
             hotkey: Some("shift+super+KeyS".into()),
             snap: false,
             magnifier: false,
+            guides: true,
             cursor: true,
             icon_only: true,
             quality: 80,
             folder: Some(r"C:\Users\me\Pictures\Shots and more".into()),
             ask_save: false,
+            confirm_discard: false,
             editor: Some("tool=4 color=ff3b30".into()),
             region: Some(("DP-1".into(), [1, 2, 300, 400])),
             after: Some("curl -F file=@{file} https://example.com".into()),
@@ -555,6 +610,14 @@ mod tests {
         let formatted = format(&enabled);
         assert!(formatted.contains("dock-icon on\n"));
         assert!(parse(&formatted).dock_icon);
+    }
+
+    #[test]
+    fn only_explicitly_turning_off_confirm_discard_skips_the_prompt() {
+        assert!(parse("").confirm_discard);
+        assert!(parse("confirm-discard invalid").confirm_discard);
+        assert!(!parse("confirm-discard off").confirm_discard);
+        assert!(parse("confirm-discard off\nconfirm-discard on").confirm_discard);
     }
 
     #[test]

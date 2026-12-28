@@ -7,13 +7,39 @@ use crate::{
 };
 use x11rb::{
     CURRENT_TIME, NONE,
-    connection::Connection,
-    protocol::{Event, xproto::*},
+    connection::{Connection, RequestConnection},
+    protocol::{
+        Event,
+        render::{Color, ConnectionExt as _, CreatePictureAux, PictOp, Transform},
+        xkb::{self, ConnectionExt as _},
+        xproto::*,
+    },
+    rust_connection::RustConnection,
 };
 
 type Error = Box<dyn std::error::Error>;
-use x11rb::protocol::render::{Color, ConnectionExt as _, CreatePictureAux, PictOp, Transform};
-use x11rb::rust_connection::RustConnection;
+
+/// Use the base symbol in the event's XKB group. The selector handles modifiers separately.
+fn shortcut_keysym(event: &KeyPressEvent, first: Keycode, keys: &[xkb::KeySymMap]) -> Option<xkeysym::Keysym> {
+    let key = keys.get(usize::from(event.detail.checked_sub(first)?))?;
+    let groups = key.group_info & 0x0f;
+    if groups == 0 {
+        return None;
+    }
+    // XkbGroupForCoreState reads the group from bits 13 and 14. A key such as Space
+    // can define fewer groups than the keyboard and specify how to map the others.
+    let requested = ((event.state.bits() >> 13) & 3) as u8;
+    let group = match xkb::GroupsWrap::from(key.group_info & 0xc0) {
+        _ if requested < groups => requested,
+        xkb::GroupsWrap::CLAMP_INTO_RANGE => groups - 1,
+        xkb::GroupsWrap::REDIRECT_INTO_RANGE => {
+            let target = (key.group_info >> 4) & 3;
+            if target < groups { target } else { 0 }
+        }
+        _ => requested % groups,
+    };
+    key.syms.get(usize::from(group) * usize::from(key.width)).copied().map(xkeysym::Keysym::new)
+}
 
 struct Overlay {
     scale: f32,
@@ -23,6 +49,12 @@ struct Overlay {
 }
 
 impl Overlay {
+    fn new(mut sel: Selector, scale: f32, quick: QuickActions, buttons: Buttons) -> Self {
+        sel.last_pixel_is_edge = true;
+        sel.instant = quick.any();
+        Self { scale, quick, sel, buttons }
+    }
+
     fn key(&mut self, sym: xkeysym::Keysym, event: KeyPressEvent) -> Response {
         let ctrl_only = event.state
             & (KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD1 | KeyButMask::MOD4 | KeyButMask::MOD5)
@@ -120,21 +152,19 @@ impl Frame<'_> {
         Ok(())
     }
 
-    fn outline(&self, rect: [i32; 4], color: u32, line: u32) -> Result<(), Error> {
-        let [x, y, right, bottom] = rect;
+    fn fill(&self, color: u32, rectangles: &[Rectangle]) -> Result<(), Error> {
         let [_, r, g, b] = color.to_be_bytes();
         let color =
             Color { red: u16::from(r) * 257, green: u16::from(g) * 257, blue: u16::from(b) * 257, alpha: u16::MAX };
+        self.c.render_fill_rectangles(PictOp::SRC, self.picture, color, rectangles)?;
+        Ok(())
+    }
+
+    fn outline(&self, [x, y, right, bottom]: Rect, color: u32, line: u32) -> Result<(), Error> {
         let rect = |x: i32, y: i32, w: u16, h: u16| Rectangle { x: x as i16, y: y as i16, width: w, height: h };
         let (w, h) = ((right - x) as u16, (bottom - y) as u16);
         let line = line as u16;
-        self.c.render_fill_rectangles(
-            PictOp::SRC,
-            self.picture,
-            color,
-            &[rect(x, y, w, line), rect(x, bottom - 1, w, line), rect(x, y, line, h), rect(right - 1, y, line, h)],
-        )?;
-        Ok(())
+        self.fill(color, &[rect(x, y, w, line), rect(x, bottom - 1, w, line), rect(x, y, line, h), rect(right - 1, y, line, h)])
     }
 
     fn draw(&self, overlay: &Overlay) -> Result<(), Error> {
@@ -143,8 +173,8 @@ impl Frame<'_> {
         let k = overlay.scale;
         let line = k.round().max(1.) as u32;
         c.copy_area(self.dim, self.frame, self.gc, 0, 0, 0, 0, self.width, self.height)?;
-        if let Some([x, y, right, bottom]) = sel.live() {
-            let (w, h) = (right - x, bottom - y);
+        let live = sel.live();
+        if let Some([x, y, right, bottom]) = live {
             c.copy_area(
                 self.original,
                 self.frame,
@@ -153,9 +183,17 @@ impl Frame<'_> {
                 y as i16,
                 x as i16,
                 y as i16,
-                w as u16,
-                h as u16,
+                (right - x) as u16,
+                (bottom - y) as u16,
             )?;
+        }
+        if let Some(guides) = sel.guides() {
+            self.fill(0xe07a95, &guides.map(|[x, y, right, bottom]| Rectangle {
+                x: x as i16, y: y as i16, width: (right - x) as u16, height: (bottom - y) as u16,
+            }))?;
+        }
+        if let Some([x, y, right, bottom]) = live {
+            let (w, h) = (right - x, bottom - y);
             self.outline([x, y, right, bottom], 0xe07a95, line)?;
             let badge = chrome::badge(k, &format!("{w} × {h}"));
             let above = y - (6. * k) as i32 - badge.height as i32;
@@ -165,7 +203,7 @@ impl Frame<'_> {
         if sel.selected {
             let (x, y) = overlay.bar().origin;
             self.sprite(self.picture, x, y, chrome::bar(k, overlay.buttons, sel.hot, sel.focus, sel.pressed))?;
-        } else if sel.loupe {
+        } else if sel.toggles.loupe {
             let (px, py) = sel.cursor;
             let cell = (8. * k).round().max(2.) as i32;
             let side = 15 * cell;
@@ -254,14 +292,13 @@ pub fn capture(
     let targets_span = crate::debug::span("x11.window_targets");
     let targets = window_targets(&c, root, origin, size)?;
     targets_span.finish_with(|| format!("targets={}", targets.len()));
-    let mut sel = Selector::new(
+    let sel = Selector::new(
         (i32::from(monitor.width), i32::from(monitor.height)),
         targets,
         last_for(&name),
         (3. * scale).round() as i32,
     );
-    sel.instant = quick.any();
-    let overlay = Overlay { scale, quick, sel, buttons: Buttons::saved() };
+    let overlay = Overlay::new(sel, scale, quick, Buttons::saved());
     let anchor = ((origin.0 as f32 / scale) as i32, (origin.1 as f32 / scale) as i32);
     let (outcome, input_time) = select(&buffers, overlay, on_ready, |image, region| on_selection(image, region, anchor))?;
     Ok((outcome, anchor, name, input_time))
@@ -325,6 +362,7 @@ fn freeze(
     let freeze = c.copy_area(screen.root, pixmap, gc, origin.0.try_into()?, origin.1.try_into()?, 0, 0, w, h)?;
     let pointer = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION;
     let mask = pointer | EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::EXPOSURE;
+    c.prefetch_extension_information(xkb::X11_EXTENSION_NAME)?;
     c.create_window(
         depth,
         win,
@@ -339,11 +377,16 @@ fn freeze(
         &CreateWindowAux::new().background_pixmap(pixmap).override_redirect(1).event_mask(mask),
     )?
     .check()?;
+    // Negotiate XKB before mapping the window so even queued events carry the layout.
+    let xkb = c.xkb_use_extension(1, 0)?;
     if !include_cursor {
         c.map_window(win)?;
         c.flush()?;
     }
     let formats = c.render_query_pict_formats()?.reply()?;
+    if !xkb.reply()?.supported {
+        return Err("XKB 1.0 is required for capture shortcuts".into());
+    }
     create_original.check()?;
     create_gc.check()?;
     freeze.check()?;
@@ -460,9 +503,14 @@ fn select(
     mut on_selection: impl FnMut(&image::RgbaImage, Rect),
 ) -> Result<(Outcome, u32), Error> {
     let c = buffers.c;
-    let min = c.setup().min_keycode;
-    let keys = c.get_keyboard_mapping(min, c.setup().max_keycode - min + 1)?.reply()?;
+    let keys = c.send_trait_request_with_reply(xkb::GetMapRequest {
+        device_spec: xkb::ID::USE_CORE_KBD.into(),
+        full: xkb::MapPart::KEY_SYMS,
+        ..Default::default()
+    })?;
     let pos = c.query_pointer(buffers.window)?.reply()?;
+    let keys = keys.reply()?;
+    let symbols = keys.map.syms_rtrn.ok_or("missing XKB key symbols")?;
     overlay.sel.pointer_move((pos.win_x.into(), pos.win_y.into()), None);
     crate::trace("x11-selector-ready");
     let mut draw_stats = crate::debug::FrameStats::new("x11.draw");
@@ -573,8 +621,7 @@ fn select(
             Event::ButtonPress(e) if e.detail == 3 => overlay.sel.right_down(),
             Event::ButtonRelease(e) if e.detail == 3 => overlay.sel.right_up(),
             Event::KeyPress(e) | Event::KeyRelease(e) => {
-                let sym = keys.keysyms[usize::from(e.detail - min) * usize::from(keys.keysyms_per_keycode)];
-                overlay.key(xkeysym::Keysym::new(sym), e)
+                shortcut_keysym(&e, keys.first_key_sym, &symbols).map_or(Response::Ignored, |sym| overlay.key(sym, e))
             }
             Event::Error(e) => return Err(format!("X11 overlay: {e:?}").into()),
             _ => Response::Ignored,
@@ -585,6 +632,192 @@ fn select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn selector(targets: Vec<Rect>) -> Selector {
+        let sel = Selector::with((320, 240), targets, None, 3, selector::Toggles { snap: true, ..Default::default() });
+        Overlay::new(sel, 1., QuickActions { copy: false, save: true }, Buttons::Labeled).sel
+    }
+
+    #[test]
+    fn drag_includes_only_the_edges_it_reaches() {
+        for (start, end, expected) in [
+            ((0, 0), (319, 239), [0, 0, 320, 240]),
+            ((319, 239), (10, 20), [10, 20, 320, 240]),
+            ((10, 20), (319, 100), [10, 20, 320, 100]),
+            ((10, 20), (100, 239), [10, 20, 100, 240]),
+            ((10, 20), (318, 238), [10, 20, 318, 238]),
+        ] {
+            let mut s = selector(vec![]);
+            s.pointer_down(start, None);
+            s.pointer_move(end, None);
+            assert_eq!(s.live(), Some(expected));
+            assert_eq!(s.pointer_up(end, None), Response::Quick);
+            assert_eq!(s.rect(), expected);
+        }
+    }
+
+    #[test]
+    fn clicks_at_the_edge_use_the_press_location_and_pointer_distance() {
+        let target = [290, 205, 320, 240];
+        for (start, end, expected) in [
+            ((319, 239), (319, 239), target),
+            ((316, 236), (319, 239), target),
+            ((319, 239), (316, 236), target),
+            ((315, 235), (319, 239), [315, 235, 320, 240]),
+        ] {
+            let mut s = selector(vec![target]);
+            s.pointer_down(start, None);
+            assert_eq!(s.pointer_up(end, None), Response::Quick);
+            assert_eq!(s.rect(), expected);
+        }
+    }
+
+    #[test]
+    fn space_without_motion_keeps_edge_clicks_within_slop() {
+        let target = [290, 205, 320, 240];
+        for (start, end) in [((316, 236), (319, 239)), ((319, 239), (316, 236))] {
+            for release_space in [true, false] {
+                let mut s = selector(vec![target]);
+                s.pointer_down(start, None);
+                s.pointer_move(end, None);
+                s.key(Key::Space, Mods::default());
+                if release_space {
+                    s.space_up();
+                }
+                s.pointer_up(end, None);
+                assert_eq!(s.live(), Some(target));
+            }
+        }
+    }
+
+    #[test]
+    fn clamped_reverse_drag_tracks_one_pixel_of_pointer_motion() {
+        for (release_space, expected) in [(true, [279, 219, 320, 240]), (false, [279, 219, 319, 239])] {
+            let mut s = selector(vec![]);
+            s.pointer_down((70, 40), None);
+            s.pointer_move((30, 20), None);
+            s.key(Key::Space, Mods::default());
+            s.pointer_move((319, 239), None);
+            assert_eq!(s.rect(), [280, 220, 320, 240]);
+            if release_space {
+                s.space_up();
+            }
+            s.pointer_up((318, 238), None);
+            assert_eq!(s.live(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_reverse_drag_one_pixel_wide_survives_release_at_the_edge() {
+        for (corner, edge, expected) in [
+            ((69, 20), (319, 100), [319, 100, 320, 120]),
+            ((30, 39), (110, 239), [110, 239, 150, 240]),
+        ] {
+            let mut s = selector(vec![]);
+            s.pointer_down((70, 40), None);
+            s.pointer_move(corner, None);
+            s.key(Key::Space, Mods::default());
+            s.pointer_move(edge, None);
+            assert_eq!(s.live(), Some(expected));
+            s.space_up();
+            assert_eq!(s.pointer_up(edge, None), Response::Quick);
+            assert_eq!(s.rect(), expected);
+        }
+    }
+
+    #[test]
+    fn a_space_drag_to_the_edge_and_back_returns_to_the_original_region() {
+        let mut s = selector(vec![]);
+        s.pointer_down((10, 10), None);
+        s.pointer_move((30, 30), None);
+        s.key(Key::Space, Mods::default());
+        s.pointer_move((319, 239), None);
+        assert_eq!(s.live(), Some([300, 220, 320, 240]));
+        s.pointer_move((30, 30), None);
+        assert_eq!(s.live(), Some([10, 10, 30, 30]));
+        s.space_up();
+        s.pointer_up((30, 30), None);
+        assert_eq!(s.rect(), [10, 10, 30, 30]);
+    }
+
+    #[test]
+    fn space_moves_the_selection_to_the_edge_without_resizing_it() {
+        let mut s = selector(vec![]);
+        s.pointer_down((10, 10), None);
+        s.pointer_move((30, 30), None);
+        s.key(Key::Space, Mods::default());
+        s.pointer_move((319, 30), None);
+        assert_eq!(s.rect(), [300, 10, 320, 30]);
+        s.space_up();
+        s.pointer_up((319, 30), None);
+        assert_eq!(s.rect(), [300, 10, 320, 30]);
+    }
+
+    #[test]
+    #[ignore = "requires an X server, run under xvfb-run"]
+    fn drag_to_the_last_pixel_reads_the_last_row_and_column() -> Result<(), Error> {
+        let (c, screen) = x11rb::connect(None)?;
+        let root = c.setup().roots[screen].root;
+        let (w, h) = (320u16, 240u16);
+        let pixmap = c.generate_id()?;
+        let gc = c.generate_id()?;
+        c.create_pixmap(32, pixmap, root, w, h)?;
+        c.create_gc(gc, pixmap, &CreateGCAux::new())?;
+        let fill = |color: u32, rect: Rectangle| -> Result<(), Error> {
+            c.change_gc(gc, &ChangeGCAux::new().foreground(color))?;
+            c.poly_fill_rectangle(pixmap, gc, &[rect])?;
+            Ok(())
+        };
+        fill(0x202020, Rectangle { x: 0, y: 0, width: w, height: h })?;
+        fill(0x00ff00, Rectangle { x: 0, y: h as i16 - 1, width: w, height: 1 })?;
+        fill(0xff00ff, Rectangle { x: w as i16 - 1, y: 0, width: 1, height: h })?;
+        let mut sel = selector(vec![]);
+        sel.pointer_down((0, 0), None);
+        sel.pointer_move((w as i32 - 1, h as i32 - 1), None);
+        sel.pointer_up((w as i32 - 1, h as i32 - 1), None);
+        let image = read_pixels(&c, pixmap, sel.rect())?;
+        assert_eq!(image.dimensions(), (w.into(), h.into()));
+        assert_eq!(image.get_pixel(0, h as u32 - 1).0, [0, 255, 0, 255]);
+        assert_eq!(image.get_pixel(w as u32 - 1, 0).0, [255, 0, 255, 255]);
+        assert_eq!(image.get_pixel(w as u32 - 1, h as u32 - 1).0, [255, 0, 255, 255]);
+        Ok(())
+    }
+
+    #[test]
+    fn shortcuts_follow_the_layout_in_each_key_event() {
+        use xkeysym::Keysym;
+        // The bottom-left letter is Z on US and W on French. Each layout has four levels.
+        let key = xkb::KeySymMap {
+            group_info: 2,
+            width: 4,
+            syms: vec![Keysym::z.raw(), Keysym::Z.raw(), 0, 0, Keysym::w.raw(), Keysym::W.raw(), 0, 0],
+            ..Default::default()
+        };
+        let keys = [xkb::KeySymMap::default(), key];
+        let mut event = KeyPressEvent { detail: 52, ..Default::default() };
+        assert_eq!(shortcut_keysym(&event, 51, &keys), Some(Keysym::z));
+        event.state = KeyButMask::from(1u16 << 13) | KeyButMask::CONTROL;
+        assert_eq!(shortcut_keysym(&event, 51, &keys), Some(Keysym::w));
+        event.detail = 51;
+        assert_eq!(shortcut_keysym(&event, 51, &keys), None);
+    }
+
+    #[test]
+    fn shortcuts_use_the_keys_own_group_policy() {
+        use xkeysym::Keysym;
+        let mut keys = [xkb::KeySymMap {
+            group_info: 2,
+            width: 1,
+            syms: vec![Keysym::w.raw(), Keysym::z.raw()],
+            ..Default::default()
+        }];
+        let third = KeyPressEvent { detail: 25, state: KeyButMask::from(2u16 << 13), ..Default::default() };
+        assert_eq!(shortcut_keysym(&third, 25, &keys), Some(Keysym::w));
+        keys[0].group_info = 2 | u8::from(xkb::GroupsWrap::CLAMP_INTO_RANGE);
+        assert_eq!(shortcut_keysym(&third, 25, &keys), Some(Keysym::z));
+        keys[0].group_info = 2 | u8::from(xkb::GroupsWrap::REDIRECT_INTO_RANGE) | (1 << 4);
+        assert_eq!(shortcut_keysym(&third, 25, &keys), Some(Keysym::z));
+    }
 
     #[test]
     #[ignore = "requires an X server, run under xvfb-run"]
@@ -650,9 +883,8 @@ mod tests {
         send_button(BUTTON_RELEASE_EVENT, 3, 60, 60)?;
         c.flush()?;
 
-        let mut sel = Selector::new((160, 120), vec![[0, 0, 160, 120]], None, 3);
-        sel.instant = true;
-        let overlay = Overlay { scale: 1., quick: QuickActions { copy: true, save: false }, sel, buttons: Buttons::Labeled };
+        let sel = Selector::with((160, 120), vec![[0, 0, 160, 120]], None, 3, selector::Toggles { snap: true, ..Default::default() });
+        let overlay = Overlay::new(sel, 1., QuickActions { copy: true, save: false }, Buttons::Labeled);
         assert!(matches!(select(&buffers, overlay, || {}, |_, _| {})?.0, Outcome::Cancel));
         Ok(())
     }

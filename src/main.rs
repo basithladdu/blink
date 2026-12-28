@@ -25,6 +25,7 @@ mod settings_ui;
 mod shortcuts;
 mod sound;
 mod ui;
+mod store;
 mod update;
 mod welcome;
 #[cfg(windows)]

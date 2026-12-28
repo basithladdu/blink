@@ -1,0 +1,31 @@
+# Runs only when started by hand. Tries the installer, the Store package and the tests on a clean
+# Windows machine. The files come from the draft release "check": the app itself is built on Linux.
+name: Windows check
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: Version, required: true }
+permissions:
+  contents: write # only this can read a draft release
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the files
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release download check -D files && ls -l files
+      - name: Install, use, uninstall
+        env: { RECORD_AT: '726,40' } # the machine's screen is 1024 x 768
+        shell: pwsh
+        run: tools/check-install.ps1 -Setup files/Blink-Setup.exe -Shots shots
+      - name: Store package
+        if: always()
+        shell: pwsh
+        env: { VERSION: '${{ inputs.version }}' }
+        run: tools/check-store.ps1 -Exe files/Blink.exe -Version $env:VERSION -Shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, retention-days: 3 }

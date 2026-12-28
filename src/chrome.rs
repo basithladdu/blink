@@ -336,6 +336,11 @@ pub fn words_hint(scale: f32) -> Sprite {
     notice(scale, WORDS_HINT)
 }
 
+#[cfg(windows)]
+pub fn record_hint(scale: f32) -> Sprite {
+    notice(scale, RECORD_HINT)
+}
+
 /// One of Blink's own messages, or None when `message` is not one of them.
 #[cfg(windows)]
 pub fn say(scale: f32, message: &str) -> Option<Sprite> {
@@ -359,6 +364,7 @@ pub enum Tool {
     Again,
     Long,
     Words,
+    Record,
     Several,
     Delay,
 }
@@ -374,6 +380,7 @@ impl Tool {
             Tool::Again => T_AGAIN,
             Tool::Long => T_LONG,
             Tool::Words => T_WORDS,
+            Tool::Record => T_RECORD,
             Tool::Several => T_SEVERAL,
             Tool::Delay => T_DELAY,
         }
@@ -464,6 +471,8 @@ pub enum ThumbPart {
     Edit,
     Save,
     Pin,
+    Play,
+    Folder,
     Gallery,
     Close,
 }
@@ -473,6 +482,16 @@ const THUMB_PARTS: [(ThumbPart, (&str, f32)); 6] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE),
     (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY),
 ];
+/// The buttons after a recording.
+#[cfg(windows)]
+const FILM_PARTS: [(ThumbPart, (&str, f32)); 5] = [
+    (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, PLAY),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY),
+];
+#[cfg(windows)]
+fn thumb_parts(film: bool) -> &'static [(ThumbPart, (&'static str, f32))] {
+    if film { &FILM_PARTS } else { &THUMB_PARTS }
+}
 /// Pictures drawn in a pile; the badge counts the rest.
 #[cfg(windows)]
 pub const THUMB_PILE: usize = 3;
@@ -486,12 +505,16 @@ const THUMB_ROW: f32 = 172.;
 
 #[cfg(windows)]
 pub fn thumb_size() -> (f32, f32) {
-    let (x, w) = *row_spans(&THUMB_PARTS.map(|p| p.1), THUMB_PAD).last().unwrap();
-    (x + w + BAR_PAD, THUMB_ROW + BUTTON_H + BAR_PAD)
+    // Wide enough for either row of buttons.
+    let wide = [false, true].map(|film| {
+        let (x, w) = *row_spans(&thumb_parts(film).iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD).last().unwrap();
+        x + w + BAR_PAD
+    });
+    (wide[0].max(wide[1]), THUMB_ROW + BUTTON_H + BAR_PAD)
 }
 
 #[cfg(windows)]
-pub fn thumb_part(scale: f32, p: (i32, i32)) -> Option<ThumbPart> {
+pub fn thumb_part(scale: f32, film: bool, p: (i32, i32)) -> Option<ThumbPart> {
     let (w, h) = thumb_size();
     let (x, y) = (p.0 as f32 / scale, p.1 as f32 / scale);
     if x < 0. || y < 0. || x >= w || y >= h {
@@ -500,8 +523,9 @@ pub fn thumb_part(scale: f32, p: (i32, i32)) -> Option<ThumbPart> {
     if x >= w - 32. && y < 32. {
         return Some(ThumbPart::Close);
     }
-    match row_at(&row_spans(&THUMB_PARTS.map(|p| p.1), THUMB_PAD), THUMB_ROW, scale, p) {
-        Some(i) => Some(THUMB_PARTS[i].0),
+    let parts = thumb_parts(film);
+    match row_at(&row_spans(&parts.iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD), THUMB_ROW, scale, p) {
+        Some(i) => Some(parts[i].0),
         None => (y < THUMB_ROW).then_some(ThumbPart::Paste),
     }
 }
@@ -520,11 +544,12 @@ fn thumb_fit(picture: &image::RgbaImage, bw: f32, bh: f32) -> image::RgbaImage {
 }
 
 /// The little picture shown after a screenshot, with its buttons. Several lie in a pile,
-/// the last of `smalls` on top, and `count` shows on them.
+/// the last of `smalls` on top, and `count` shows on them. A `film` has other buttons and a play mark.
 #[cfg(windows)]
-pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, hot: Option<ThumbPart>) -> Sprite {
+pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, film: bool, hot: Option<ThumbPart>) -> Sprite {
     let (w, h) = thumb_size();
-    let labels = THUMB_PARTS.map(|p| p.1);
+    let parts = thumb_parts(film);
+    let labels: Vec<_> = parts.iter().map(|p| p.1).collect();
     let mut body = format!(
         r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#141416"/>"##,
         THUMB_BOX.0, THUMB_BOX.1, w - 2. * THUMB_BOX.0, THUMB_BOX.2
@@ -532,7 +557,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, hot: Option<
     let (tip, advance) = if count > 1 { THUMB_TIP_ALL } else { THUMB_TIP };
     body += &format!(r#"<path transform="translate({} 160) scale(0.9)" fill="{SUBTLE}" d="{tip}"/>"#, (w - advance * 0.9) / 2.);
     body += &row_svg(&labels, THUMB_PAD, THUMB_ROW, |i| {
-        let lit = hot == Some(THUMB_PARTS[i].0);
+        let lit = hot == Some(parts[i].0);
         match (i, lit) {
             (0, true) => Some(PRIMARY_HOVER),
             (0, false) => Some("url(#primary)"),
@@ -570,6 +595,10 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, hot: Option<
     let inset = out.inset;
     let px = |v: f32| (v * scale) as i32 + inset;
     over(&mut out, &cross, px(w - 32.), px(12.));
+    if film {
+        let mark = play_mark(scale);
+        over(&mut out, &mark, px(w / 2.) - mark.width as i32 / 2, px(THUMB_BOX.1 + THUMB_BOX.2 / 2.) - mark.height as i32 / 2);
+    }
     if count > 1 {
         over(&mut out, &badge(scale, &count.to_string()), px(12.), px(12.));
     }
@@ -583,6 +612,87 @@ fn cross(scale: f32, hot: bool) -> Sprite {
         &format!(r##"<circle cx="10" cy="10" r="10" fill="{fill}"/><path d="M6.800 6.800l6.400 6.400M13.200 6.800l-6.400 6.400" stroke="{TEXT}" stroke-width="1.500" stroke-linecap="round"/>"##),
         20., 20., scale, 0.,
     )
+}
+
+#[cfg(windows)]
+fn play_mark(scale: f32) -> Sprite {
+    sprite(
+        &format!(r##"<circle cx="20" cy="20" r="20" fill="#141416" fill-opacity="0.8"/><path d="M15.500 12.500v15l12-7.500z" fill="{TEXT}"/>"##),
+        40., 40., scale, 0.,
+    )
+}
+
+/// The buttons on the recording bar.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RecPart {
+    Video,
+    Gif,
+    Cancel,
+    Stop,
+}
+
+/// Where Stop begins, after the red dot and the time.
+#[cfg(windows)]
+const REC_CLOCK: f32 = 74.;
+#[cfg(windows)]
+const REC_PAD: f32 = 12.;
+
+#[cfg(windows)]
+fn rec_row(recording: bool) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
+    let (parts, labels, from): (&'static [RecPart], _, _) = if recording {
+        (&[RecPart::Stop], vec![REC_STOP], REC_CLOCK)
+    } else {
+        (&[RecPart::Video, RecPart::Gif, RecPart::Cancel], vec![REC_VIDEO, REC_GIF, REC_CANCEL], 0.)
+    };
+    let spans = row_spans(&labels, REC_PAD).into_iter().map(|(x, w)| (x + from, w)).collect();
+    (parts, labels, spans)
+}
+
+/// The button under `p`, in physical pixels from the bar's corner.
+#[cfg(windows)]
+pub fn rec_part(scale: f32, recording: bool, p: (i32, i32)) -> Option<RecPart> {
+    let (parts, _, spans) = rec_row(recording);
+    row_at(&spans, BAR_PAD, scale, p).map(|i| parts[i])
+}
+
+/// The shadow's margin around the bar, in physical pixels.
+#[cfg(windows)]
+pub fn rec_inset(scale: f32) -> i32 {
+    (SHADOW * scale).ceil() as i32
+}
+
+/// The recording bar: what to make, or once `seconds` count, the time and Stop.
+#[cfg(windows)]
+pub fn rec_bar(scale: f32, seconds: Option<u64>, hot: Option<RecPart>) -> Sprite {
+    let (parts, labels, spans) = rec_row(seconds.is_some());
+    let (x, w) = *spans.last().unwrap();
+    let (width, height) = (x + w + BAR_PAD, BUTTON_H + 2. * BAR_PAD);
+    let mut body = String::new();
+    if let Some(seconds) = seconds {
+        let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+        body += r##"<circle cx="18" cy="20" r="5" fill="#ff3b30"/>"##;
+        body += &number_paths(&time, 32., 24.5, 12., TEXT, &BADGE_GLYPHS);
+    }
+    for (i, (label, (x, w))) in labels.iter().zip(&spans).enumerate() {
+        let fill = match (i, hot == Some(parts[i])) {
+            (0, true) => Some(PRIMARY_HOVER),
+            (0, false) => Some("url(#primary)"),
+            (_, true) => Some(GHOST_HOVER),
+            _ => None,
+        };
+        if let Some(fill) = fill {
+            body += &format!(r#"<rect x="{x}" y="{BAR_PAD}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
+        }
+        body += &format!(r#"<path transform="translate({} {})" fill="{TEXT}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., label.0);
+    }
+    sprite(&panel(width, height, 12., true, &body), width, height, scale, SHADOW)
+}
+
+/// One side of the line around what is being recorded.
+#[cfg(windows)]
+pub fn rec_line(width: u32, height: u32) -> Sprite {
+    Sprite { width, height, rgba: [0xff, 0x3b, 0x30, 0xff].repeat((width * height) as usize), inset: 0 }
 }
 
 /// Whether `p` is on the cross of a pinned picture of `size`, in physical pixels.
@@ -690,6 +800,7 @@ fn number_paths(text: &str, origin: f32, baseline: f32, size: f32, color: &str, 
             '×' => 12,
             '#' => 13,
             'A'..='F' => 14 + (ch as usize - 'A' as usize),
+            ':' => 20,
             ' ' => continue,
             _ => unreachable!("capture label character: {ch:?}"),
         };
@@ -790,7 +901,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn copy_words_answers_are_drawn_on_the_screen() {
-        for source in [include_str!("win/overlay.rs"), include_str!("win/long.rs"), include_str!("win/thumb.rs")] {
+        for source in [include_str!("win/overlay.rs"), include_str!("win/long.rs"), include_str!("win/thumb.rs"), include_str!("win/pin.rs"), include_str!("win/rec.rs")] {
             for said in source.split("notify_error(\"").skip(1) {
                 let said = said.split('"').next().unwrap();
                 assert!(say(1., said).is_some(), "{said}");
@@ -801,6 +912,11 @@ mod tests {
             "QR code copied. Press Ctrl + V to paste what it says.",
             "No words or QR code found there. Try a bigger box.",
             "Could not pin the picture. Try again.",
+            "Could not record the screen. Try again.",
+            "This Windows has no video encoder. Record a GIF instead.",
+            "Could not save the recording. Check that the disk has space.",
+            "That is too small to record. Drag a bigger box.",
+            "That is too big to record. Pick one screen.",
         ] {
             assert!(say(1., message).is_some(), "{message}");
         }
@@ -919,19 +1035,27 @@ mod tests {
         for scale in [1., 1.25, 2.] {
             let picture = image::RgbaImage::from_pixel(3000, 9000, image::Rgba([9, 200, 9, 255]));
             let small = thumb_picture(scale, &picture);
-            let art = thumb(scale, std::slice::from_ref(&small), 3, None);
+            let art = thumb(scale, std::slice::from_ref(&small), 3, false, None);
             let (w, h) = ((art.width as i32) - 2 * art.inset, (art.height as i32) - 2 * art.inset);
-            assert_eq!(thumb_part(scale, (w / 2, h / 4)), Some(ThumbPart::Paste));
-            assert_eq!(thumb_part(scale, (w - 12, 12)), Some(ThumbPart::Close));
-            assert_eq!(thumb_part(scale, (w - 14, h - 14)), Some(ThumbPart::Gallery));
+            assert_eq!(thumb_part(scale, false, (w / 2, h / 4)), Some(ThumbPart::Paste));
+            // The bar's buttons are where they are drawn, and the clock is not one of them.
+            let bar = rec_bar(scale, None, None);
+            let end = bar.width as i32 - 2 * bar.inset - 14;
+            assert_eq!(bar.inset, rec_inset(scale));
+            assert_eq!((rec_part(scale, false, (20, 20)), rec_part(scale, false, (end, 20))), (Some(RecPart::Video), Some(RecPart::Cancel)));
+            let bar = rec_bar(scale, Some(3599), None);
+            let end = bar.width as i32 - 2 * bar.inset - 14;
+            assert_eq!((rec_part(scale, true, (20, 20)), rec_part(scale, true, (end, 20))), (None, Some(RecPart::Stop)));
+            assert_eq!(thumb_part(scale, true, (w - 12, 12)), Some(ThumbPart::Close));
+            assert_eq!(thumb_part(scale, false, (w - 14, h - 14)), Some(ThumbPart::Gallery));
             // Tall, wide and tiny pictures all stay inside the box, alone or in a pile.
             for (pw, ph) in [(4000, 30), (30, 4000), (1, 1), (1920, 1080)] {
                 let small = thumb_picture(scale, &image::RgbaImage::from_pixel(pw, ph, image::Rgba([9, 9, 9, 255])));
                 for n in 1..=THUMB_PILE {
-                    thumb(scale, &vec![small.clone(); n], n, None);
+                    thumb(scale, &vec![small.clone(); n], n, n == 1, None);
                 }
             }
-            assert_eq!(thumb_part(scale, (w + 1, 12)), None);
+            assert_eq!(thumb_part(scale, false, (w + 1, 12)), None);
         }
     }
 

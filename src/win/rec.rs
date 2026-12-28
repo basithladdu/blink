@@ -1,0 +1,793 @@
+//! Records a part of the screen as a video (MP4, with the encoder that comes with Windows) or a
+//! GIF. A small bar asks which one, then shows the time and a Stop button. No sound is recorded.
+
+use super::*;
+use chrome::RecPart;
+use std::{
+    path::Path,
+    sync::{Mutex, atomic::{AtomicBool, Ordering}, mpsc},
+    time::{Duration, Instant},
+};
+use windows::{Win32::Media::MediaFoundation::*, core::{GUID, HRESULT, Interface}};
+
+/// Video pictures a second.
+const FPS: u32 = 30;
+/// Time between GIF pictures: GIFs count in hundredths of a second.
+const GIF_STEP: Duration = Duration::from_millis(80);
+/// A GIF much longer than this is too big to send anywhere.
+const GIF_LONGEST: Duration = Duration::from_secs(120);
+/// The longest side of a GIF. Text stays readable, and the file stays small.
+const GIF_SIDE: u32 = 1280;
+/// The biggest and smallest video Windows' encoder takes.
+const BIGGEST: (i32, i32) = (4096, 2304);
+const SMALLEST: i32 = 64;
+
+const FAILED: &str = "Could not record the screen. Try again.";
+const NO_ENCODER: &str = "This Windows has no video encoder. Record a GIF instead.";
+const NOT_SAVED: &str = "Could not save the recording. Check that the disk has space.";
+
+const ESCAPE: i32 = 1;
+const CLOCK: usize = 1;
+
+struct Rec {
+    bar: HWND,
+    edges: Vec<HWND>,
+    /// What is recorded, in screen pixels.
+    area: RECT,
+    scale: f32,
+    hot: Option<RecPart>,
+    pressed: Option<RecPart>,
+    /// When the recording began; none while the bar still asks what to make.
+    began: Option<Instant>,
+    /// Seconds on the bar.
+    shown: u64,
+    /// Stop was pressed and the file is being finished.
+    ending: bool,
+    /// The window in front before, where a paste goes.
+    target: HWND,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+thread_local! { static REC: RefCell<Option<Rec>> = const { RefCell::new(None) }; }
+static STOP: AtomicBool = AtomicBool::new(false);
+/// The finished file with its first picture, or what went wrong.
+static DONE: Mutex<Option<Result<(PathBuf, RgbaImage), String>>> = Mutex::new(None);
+
+fn with<T>(act: impl FnOnce(&mut Rec) -> T) -> Option<T> {
+    REC.with(|rec| rec.borrow_mut().as_mut().map(act))
+}
+
+/// The bar is on the screen, or a recording is running.
+pub(super) fn active() -> bool {
+    REC.with(|rec| rec.borrow().is_some())
+}
+
+/// Even sides, which video needs. None when it is too small or too big.
+fn fitted(area: RECT) -> Result<RECT, &'static str> {
+    let (w, h) = ((area.right - area.left) & !1, (area.bottom - area.top) & !1);
+    if w < SMALLEST || h < SMALLEST {
+        return Err("That is too small to record. Drag a bigger box.");
+    }
+    if w > BIGGEST.0 || h > BIGGEST.1 {
+        return Err("That is too big to record. Pick one screen.");
+    }
+    Ok(rect(area.left, area.top, w, h))
+}
+
+/// Where the bar goes: under the area, else above it, else inside at the bottom.
+fn bar_spot(area: RECT, screen: RECT, (w, h): (i32, i32), gap: i32) -> (i32, i32) {
+    let x = ((area.left + area.right - w) / 2).min(screen.right - w - gap).max(screen.left + gap);
+    let y = if area.bottom + gap + h <= screen.bottom {
+        area.bottom + gap
+    } else if area.top - gap - h >= screen.top {
+        area.top - gap - h
+    } else {
+        area.bottom.min(screen.bottom) - gap - h
+    };
+    (x, y)
+}
+
+/// Asks what to make of `area`. `target` is the window that was in front.
+pub(super) fn choose(area: RECT, target: HWND) {
+    if active() {
+        return;
+    }
+    let area = match fitted(area) {
+        Ok(area) => area,
+        Err(message) => return notify_error(message),
+    };
+    let corner = POINT { x: area.left, y: area.top };
+    let scale = dip_at(corner, 1000) as f32 / 1000.;
+    // Left out of the recording, on every Windows since 2020.
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+    let float = |extra: u32| unsafe {
+        let hwnd = window(
+            REC_BAR,
+            w!("Blink recording"),
+            WS_POPUP,
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra,
+            rect(0, 0, 1, 1),
+        );
+        if !hwnd.is_null() {
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        }
+        hwnd
+    };
+    let bar = float(0);
+    if bar.is_null() {
+        return notify_error(FAILED);
+    }
+    // A line around the area. Clicks go through it.
+    let line = ((2. * scale).round() as i32).max(2);
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    let sides = [
+        rect(area.left - line, area.top - line, w + 2 * line, line),
+        rect(area.left - line, area.bottom, w + 2 * line, line),
+        rect(area.left - line, area.top, line, h),
+        rect(area.right, area.top, line, h),
+    ];
+    let edges: Vec<HWND> = sides
+        .into_iter()
+        .filter_map(|side| {
+            let hwnd = float(WS_EX_TRANSPARENT);
+            if hwnd.is_null() {
+                return None;
+            }
+            pixels::show_layered(hwnd, side.left, side.top, &chrome::rec_line((side.right - side.left) as u32, (side.bottom - side.top) as u32));
+            unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            Some(hwnd)
+        })
+        .collect();
+    REC.with(|rec| {
+        *rec.borrow_mut() = Some(Rec {
+            bar, edges, area, scale, hot: None, pressed: None, began: None, shown: 0, ending: false, target, worker: None,
+        });
+    });
+    // Only until the recording starts: after that Esc belongs to the app being recorded.
+    unsafe { RegisterHotKey(bar, ESCAPE, 0, VK_ESCAPE as u32) };
+    draw(true);
+    unsafe { ShowWindow(bar, SW_SHOWNOACTIVATE) };
+}
+
+/// Draws the bar. `place` puts it back in its own spot; otherwise it stays where it was dragged.
+fn draw(place: bool) {
+    let Some((bar, area, scale, art)) = with(|rec| {
+        let time = rec.began.map(|_| rec.shown);
+        (rec.bar, rec.area, rec.scale, chrome::rec_bar(rec.scale, time, rec.hot))
+    }) else {
+        return;
+    };
+    let (x, y) = if place {
+        let screen = monitor_info(POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 }).map_or(area, |info| info.rcMonitor);
+        let size = (art.width as i32 - 2 * art.inset, art.height as i32 - 2 * art.inset);
+        bar_spot(area, screen, size, (12. * scale).round() as i32)
+    } else {
+        let mut now = RECT::default();
+        unsafe { GetWindowRect(bar, &mut now) };
+        (now.left + art.inset, now.top + art.inset)
+    };
+    pixels::show_layered(bar, x, y, &art);
+}
+
+fn begin(gif: bool) {
+    STOP.store(false, Ordering::Release);
+    let tray = APP.with(|app| app.borrow().tray) as usize;
+    let Some((bar, area)) = with(|rec| {
+        rec.began = Some(Instant::now());
+        (rec.hot, rec.pressed) = (None, None);
+        (rec.bar, rec.area)
+    }) else {
+        return;
+    };
+    unsafe {
+        UnregisterHotKey(bar, ESCAPE);
+        SetTimer(bar, CLOCK, 200, None);
+    }
+    draw(true);
+    let worker = std::thread::spawn(move || {
+        let made = record(area, gif);
+        *DONE.lock().unwrap() = Some(made);
+        unsafe { PostMessageW(tray as HWND, REC_DONE, 0, 0) };
+    });
+    with(|rec| rec.worker = Some(worker));
+}
+
+/// Ends the recording and keeps it; before one has begun, puts the bar away.
+pub(super) fn stop() {
+    let Some((recording, bar)) = with(|rec| {
+        rec.ending = rec.began.is_some();
+        (rec.ending, rec.bar)
+    }) else {
+        return;
+    };
+    if recording {
+        STOP.store(true, Ordering::Release);
+        unsafe { ShowWindow(bar, SW_HIDE) };
+    } else {
+        clear();
+        thumb::back();
+    }
+}
+
+/// Takes the bar and the line off the screen.
+fn clear() -> Option<Rec> {
+    let mut rec = REC.with(|rec| rec.borrow_mut().take())?;
+    unsafe {
+        UnregisterHotKey(rec.bar, ESCAPE);
+        DestroyWindow(rec.bar);
+        rec.edges.drain(..).for_each(|edge| {
+            DestroyWindow(edge);
+        });
+    }
+    Some(rec)
+}
+
+/// Blink is closing: finishes the file first, or it could not be played.
+pub(super) fn quit() {
+    STOP.store(true, Ordering::Release);
+    if let Some(worker) = clear().and_then(|rec| rec.worker) {
+        let _ = worker.join();
+    }
+}
+
+/// On the tray: the recording has ended, by itself or not.
+pub(super) fn finished() {
+    let Some(made) = DONE.lock().unwrap().take() else { return };
+    let target = clear().map_or(null_mut(), |rec| rec.target);
+    match made {
+        Ok((path, first)) => {
+            crate::sound::play(crate::sound::Cue::Done);
+            thumb::after_film(path, first, target);
+        }
+        Err(message) => {
+            notify_error(&message);
+            thumb::back();
+        }
+    }
+}
+
+/// Everything the bar's window is told.
+pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let part = |at: Point| with(|rec| {
+        let inset = chrome::rec_inset(rec.scale);
+        chrome::rec_part(rec.scale, rec.began.is_some(), (at.0 - inset, at.1 - inset))
+    }).flatten();
+    match msg {
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        // Anywhere but on a button the bar can be dragged out of the way.
+        WM_NCHITTEST => {
+            let mut at = POINT { x: mouse(lp).0, y: mouse(lp).1 };
+            unsafe { ScreenToClient(hwnd, &mut at) };
+            return if part(Point(at.x, at.y)).is_some() { HTCLIENT as LRESULT } else { HTCAPTION as LRESULT };
+        }
+        WM_SETCURSOR => unsafe {
+            SetCursor(LoadCursorW(null_mut(), if (lp as u16) as u32 == HTCLIENT { IDC_HAND } else { IDC_SIZEALL }));
+            return 1;
+        },
+        WM_LBUTTONDOWN => {
+            let on = part(mouse(lp));
+            with(|rec| rec.pressed = on);
+            unsafe { SetCapture(hwnd) };
+        }
+        WM_LBUTTONUP => {
+            unsafe { ReleaseCapture() };
+            let on = part(mouse(lp));
+            let pressed = with(|rec| rec.pressed.take()).flatten();
+            if on.is_some() && on == pressed {
+                match on.unwrap() {
+                    RecPart::Video => begin(false),
+                    RecPart::Gif => begin(true),
+                    RecPart::Cancel | RecPart::Stop => stop(),
+                }
+            }
+        }
+        WM_MOUSEMOVE => {
+            hover(part(mouse(lp)));
+        }
+        WM_NCMOUSEMOVE => hover(None),
+        WM_HOTKEY => stop(),
+        WM_TIMER if wp == CLOCK => {
+            let changed = with(|rec| {
+                let now = rec.began.map_or(0, |began| began.elapsed().as_secs());
+                !rec.ending && std::mem::replace(&mut rec.shown, now) != now
+            });
+            // The button goes dark again once the pointer has left the bar.
+            let mut at = POINT::default();
+            let mut bar = RECT::default();
+            unsafe {
+                GetCursorPos(&mut at);
+                GetWindowRect(hwnd, &mut bar);
+            }
+            if !contains(bar, Point(at.x, at.y)) {
+                hover(None);
+            }
+            if changed == Some(true) {
+                draw(false);
+            }
+        }
+        WM_ERASEBKGND => return 1,
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+    0
+}
+
+fn hover(now: Option<RecPart>) {
+    if with(|rec| std::mem::replace(&mut rec.hot, now) != now) == Some(true) {
+        draw(false);
+    }
+}
+
+/// Looks at one part of the screen again and again.
+struct Eye {
+    screen: HDC,
+    frame: pixels::CaptureFrame,
+    area: RECT,
+}
+
+impl Eye {
+    fn new(area: RECT) -> Option<Self> {
+        let frame = pixels::CaptureFrame::new((area.right - area.left) as u32, (area.bottom - area.top) as u32)?;
+        Some(Self { screen: unsafe { GetDC(null_mut()) }, frame, area })
+    }
+
+    /// The area now, as top-down BGRA with the pointer in it. None while the screen cannot be
+    /// read, as when Windows asks for permission.
+    fn look(&mut self) -> Option<&[u8]> {
+        let RECT { left, top, right, bottom } = self.area;
+        unsafe {
+            if BitBlt(self.frame.dc, 0, 0, right - left, bottom - top, self.screen, left, top, SRCCOPY) == 0 {
+                return None;
+            }
+            pixels::draw_cursor(self.frame.dc, left, top);
+        }
+        Some(self.frame.pixels_mut())
+    }
+}
+
+impl Drop for Eye {
+    fn drop(&mut self) {
+        unsafe { ReleaseDC(null_mut(), self.screen) };
+    }
+}
+
+fn picture(bgra: &[u8], w: u32, h: u32) -> RgbaImage {
+    let rgba = bgra.as_chunks::<4>().0.iter().flat_map(|&[b, g, r, _]| [r, g, b, 255]).collect();
+    RgbaImage::from_raw(w, h, rgba).expect("a whole picture")
+}
+
+/// Records until `STOP`. The file is made in the temporary folder and moved when it is whole, so
+/// the gallery never shows half of one.
+fn record(area: RECT, gif: bool) -> Result<(PathBuf, RgbaImage), String> {
+    let making = crate::store::temp().join("recording");
+    std::fs::create_dir_all(&making).map_err(|_| NOT_SAVED)?;
+    let ext = if gif { "gif" } else { "mp4" };
+    let half = making.join(format!("Blink_{}.{ext}", std::process::id()));
+    let mut eye = Eye::new(area).ok_or(FAILED)?;
+    let made = if gif { film_gif(&mut eye, &half) } else { film_video(&mut eye, &half) };
+    let made = made.and_then(|first| Ok((keep(&half, &settings::gallery_folder(), ext)?, first)));
+    let _ = std::fs::remove_file(&half);
+    made
+}
+
+/// Moves the finished file into `folder` under the time it ended.
+fn keep(half: &Path, folder: &Path, ext: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(folder).map_err(|_| NOT_SAVED)?;
+    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+    let stem = format!(
+        "Blink_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+    );
+    let mut to = folder.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while to.exists() {
+        to = folder.join(format!("{stem}_{n}.{ext}"));
+        n += 1;
+    }
+    // Another drive cannot be moved to, only copied to.
+    if std::fs::rename(half, &to).is_err() && std::fs::copy(half, &to).is_err() {
+        let _ = std::fs::remove_file(&to);
+        return Err(NOT_SAVED.into());
+    }
+    Ok(to)
+}
+
+fn film_video(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
+    let (w, h) = ((eye.area.right - eye.area.left) as u32, (eye.area.bottom - eye.area.top) as u32);
+    let film = Film::open(path, w, h)?;
+    let mut last = eye.look().ok_or(FAILED)?.to_vec();
+    let first = picture(&last, w, h);
+    let mut planes = vec![0; (w * h * 3 / 2) as usize];
+    to_nv12(&last, w as usize, &mut planes);
+    let start = Instant::now();
+    let mut n = 0u64;
+    loop {
+        film.add(&planes, n)?;
+        // On a slow PC pictures are left out, and the rest keep their right time.
+        n = (n + 1).max((start.elapsed().as_secs_f64() * f64::from(FPS)) as u64);
+        let due = start + Duration::from_secs(1) * n as u32 / FPS;
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        if STOP.load(Ordering::Acquire) {
+            // The last picture again, so the video is as long as the recording was.
+            film.add(&planes, n)?;
+            film.close()?;
+            return Ok(first);
+        }
+        if let Some(now) = eye.look()
+            && now != last
+        {
+            last.copy_from_slice(now);
+            to_nv12(&last, w as usize, &mut planes);
+        }
+    }
+}
+
+/// BGRA to the form video encoders take: brightness for each pixel, then colour for every four
+/// (BT.709, as players expect of screen-sized video).
+fn to_nv12(bgra: &[u8], w: usize, out: &mut [u8]) {
+    let h = bgra.len() / 4 / w;
+    let (bright, colour) = out.split_at_mut(w * h);
+    for (to, from) in bright.iter_mut().zip(bgra.as_chunks::<4>().0) {
+        let [b, g, r, _] = from.map(u32::from);
+        *to = (16 + ((47 * r + 157 * g + 16 * b + 128) >> 8)) as u8;
+    }
+    for (row, pair) in colour.chunks_exact_mut(w).zip(bgra.chunks_exact(w * 8)) {
+        let (upper, lower) = pair.split_at(w * 4);
+        for ((uv, a), b) in row.as_chunks_mut::<2>().0.iter_mut().zip(upper.as_chunks::<8>().0).zip(lower.as_chunks::<8>().0) {
+            let sum = |c: usize| i32::from(a[c]) + i32::from(a[c + 4]) + i32::from(b[c]) + i32::from(b[c + 4]);
+            let (blue, green, red) = (sum(0), sum(1), sum(2));
+            *uv = [
+                (128 + ((-26 * red - 87 * green + 113 * blue + 512) >> 10)) as u8,
+                (128 + ((112 * red - 102 * green - 10 * blue + 512) >> 10)) as u8,
+            ];
+        }
+    }
+}
+
+/// An MP4 being written with Media Foundation. Its functions are looked up when first needed:
+/// "N" editions of Windows come without them, and Blink must still start there.
+struct Film {
+    writer: IMFSinkWriter,
+    new_sample: NewObject,
+    new_buffer: unsafe extern "system" fn(u32, *mut *mut core::ffi::c_void) -> HRESULT,
+}
+
+type NewObject = unsafe extern "system" fn(*mut *mut core::ffi::c_void) -> HRESULT;
+
+fn made<T: Interface>(make: impl FnOnce(*mut *mut core::ffi::c_void) -> HRESULT) -> windows::core::Result<T> {
+    let mut object = null_mut();
+    make(&mut object).ok()?;
+    if object.is_null() {
+        return Err(windows::Win32::Foundation::E_POINTER.into());
+    }
+    Ok(unsafe { T::from_raw(object) })
+}
+
+impl Film {
+    fn open(path: &Path, w: u32, h: u32) -> Result<Self, String> {
+        use std::os::windows::ffi::OsStrExt;
+        type Start = unsafe extern "system" fn(u32, u32) -> HRESULT;
+        type Writer = unsafe extern "system" fn(*const u16, *mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> HRESULT;
+        unsafe {
+            let library = |name: PCWSTR| {
+                let found = LoadLibraryExW(name, null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+                (!found.is_null()).then_some(found).ok_or(NO_ENCODER)
+            };
+            let (platform, writers) = (library(w!("mfplat.dll"))?, library(w!("mfreadwrite.dll"))?);
+            let find = |from: HMODULE, name: windows_sys::core::PCSTR| GetProcAddress(from, name).ok_or(NO_ENCODER);
+            let start: Start = std::mem::transmute(find(platform, windows_sys::s!("MFStartup"))?);
+            let new_type: NewObject = std::mem::transmute(find(platform, windows_sys::s!("MFCreateMediaType"))?);
+            let new_sample: NewObject = std::mem::transmute(find(platform, windows_sys::s!("MFCreateSample"))?);
+            let new_buffer = std::mem::transmute::<_, unsafe extern "system" fn(u32, *mut *mut core::ffi::c_void) -> HRESULT>(
+                find(platform, windows_sys::s!("MFCreateMemoryBuffer"))?,
+            );
+            let new_writer: Writer = std::mem::transmute(find(writers, windows_sys::s!("MFCreateSinkWriterFromURL"))?);
+
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            const VERSION: u32 = 0x0002_0070;
+            const LITE: u32 = 1;
+            start(VERSION, LITE).ok().map_err(|_| NO_ENCODER)?;
+
+            let kind = |format: GUID| -> windows::core::Result<IMFMediaType> {
+                let kind: IMFMediaType = made(|out| new_type(out))?;
+                let pair = |a: u32, b: u32| u64::from(a) << 32 | u64::from(b);
+                kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                kind.SetGUID(&MF_MT_SUBTYPE, &format)?;
+                kind.SetUINT64(&MF_MT_FRAME_SIZE, pair(w, h))?;
+                kind.SetUINT64(&MF_MT_FRAME_RATE, pair(FPS, 1))?;
+                kind.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?;
+                kind.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+                kind.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+                kind.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+                Ok(kind)
+            };
+            let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            let writer: IMFSinkWriter =
+                made(|out| new_writer(name.as_ptr(), null_mut(), null_mut(), out)).map_err(|_| NOT_SAVED)?;
+            let ready = || -> windows::core::Result<()> {
+                let output = kind(MFVideoFormat_H264)?;
+                output.SetUINT32(&MF_MT_AVG_BITRATE, bits(w, h))?;
+                output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+                let stream = writer.AddStream(&output)?;
+                let input = kind(MFVideoFormat_NV12)?;
+                input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w)?;
+                writer.SetInputMediaType(stream, &input, None)?;
+                writer.BeginWriting()
+            };
+            ready().map_err(|_| NO_ENCODER)?;
+            Ok(Self { writer, new_sample, new_buffer })
+        }
+    }
+
+    /// Adds a picture that shows at tick `n`.
+    fn add(&self, planes: &[u8], n: u64) -> Result<(), String> {
+        let at = |n: u64| (n * 10_000_000 / u64::from(FPS)) as i64;
+        let add = || -> windows::core::Result<()> {
+            unsafe {
+                let buffer: IMFMediaBuffer = made(|out| (self.new_buffer)(planes.len() as u32, out))?;
+                let mut to = null_mut();
+                buffer.Lock(&mut to, None, None)?;
+                std::ptr::copy_nonoverlapping(planes.as_ptr(), to, planes.len());
+                buffer.Unlock()?;
+                buffer.SetCurrentLength(planes.len() as u32)?;
+                let sample: IMFSample = made(|out| (self.new_sample)(out))?;
+                sample.AddBuffer(&buffer)?;
+                sample.SetSampleTime(at(n))?;
+                sample.SetSampleDuration(at(n + 1) - at(n))?;
+                self.writer.WriteSample(0, &sample)
+            }
+        };
+        add().map_err(|_| NOT_SAVED.into())
+    }
+
+    fn close(self) -> Result<(), String> {
+        unsafe { self.writer.Finalize() }.map_err(|_| NOT_SAVED.into())
+    }
+}
+
+/// Bits a second: enough for sharp text, about 45 MB a minute for a whole 1920 × 1080 screen.
+fn bits(w: u32, h: u32) -> u32 {
+    (w * h / 10 * FPS).clamp(1_000_000, 16_000_000)
+}
+
+fn film_gif(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
+    let (w, h) = ((eye.area.right - eye.area.left) as u32, (eye.area.bottom - eye.area.top) as u32);
+    let mut last = eye.look().ok_or(FAILED)?.to_vec();
+    let first = picture(&last, w, h);
+    // Choosing colours is slow, so it has a thread of its own; an empty picture ends it.
+    let (send, pictures) = mpsc::sync_channel::<(Vec<u8>, Duration)>(2);
+    let path = path.to_owned();
+    let writer = std::thread::spawn(move || write_gif(&path, w, h, pictures.into_iter()));
+    let start = Instant::now();
+    let _ = send.send((last.clone(), Duration::ZERO));
+    let mut n = 0;
+    while !STOP.load(Ordering::Acquire) && start.elapsed() < GIF_LONGEST && !writer.is_finished() {
+        n = (n + 1).max((start.elapsed().as_millis() / GIF_STEP.as_millis()) as u32);
+        std::thread::sleep((start + GIF_STEP * n).saturating_duration_since(Instant::now()));
+        if let Some(now) = eye.look()
+            && now != last
+            // Behind: this change goes out with the next picture instead.
+            && send.try_send((now.to_vec(), start.elapsed())).is_ok()
+        {
+            last.copy_from_slice(now);
+        }
+    }
+    let _ = send.send((Vec::new(), start.elapsed()));
+    drop(send);
+    writer.join().map_err(|_| NOT_SAVED)?.map_err(|_| NOT_SAVED)?;
+    Ok(first)
+}
+
+/// Writes `pictures` (BGRA and when each was seen) as a GIF that plays for ever.
+fn write_gif(path: &Path, w: u32, h: u32, pictures: impl Iterator<Item = (Vec<u8>, Duration)>) -> Result<(), gif::EncodingError> {
+    let fit = (GIF_SIDE as f32 / w.max(h) as f32).min(1.);
+    let (gw, gh) = (((w as f32 * fit) as u32).max(1), ((h as f32 * fit) as u32).max(1));
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut out = gif::Encoder::new(file, gw as u16, gh as u16, &[])?;
+    out.set_repeat(gif::Repeat::Infinite)?;
+    let mut shown: Option<RgbaImage> = None;
+    // A picture is written once it is known how long it stayed.
+    let mut waiting: Option<(gif::Frame<'static>, Duration)> = None;
+    for (bgra, at) in pictures {
+        let end = bgra.is_empty();
+        let next = if end {
+            None
+        } else {
+            let whole = picture(&bgra, w, h);
+            let small = if fit < 1. { image::imageops::thumbnail(&whole, gw, gh) } else { whole };
+            let Some(frame) = changed(shown.as_ref(), &small) else { continue };
+            shown = Some(small);
+            Some((frame, at))
+        };
+        if let Some((mut frame, from)) = waiting.take() {
+            let hundredths = |time: Duration| time.as_millis() / 10;
+            frame.delay = (hundredths(at) - hundredths(from)).clamp(2, 60_000) as u16;
+            out.write_frame(&frame)?;
+        }
+        waiting = next;
+        if end {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Only the part of `now` that differs from `before`, with what stayed the same left clear.
+fn changed(before: Option<&RgbaImage>, now: &RgbaImage) -> Option<gif::Frame<'static>> {
+    let (w, h) = now.dimensions();
+    let Some(before) = before else {
+        return Some(gif::Frame::from_rgba_speed(w as u16, h as u16, &mut now.as_raw().clone(), 30));
+    };
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for ((x, y, a), b) in now.enumerate_pixels().zip(before.pixels()) {
+        if a != b {
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    if left >= right {
+        return None;
+    }
+    let spots = || (top..bottom).flat_map(move |y| (left..right).map(move |x| (x, y)));
+    let same = |&(x, y): &(u32, u32)| now.get_pixel(x, y) == before.get_pixel(x, y);
+    // Past 256 colours they are rounded to the nearest, and "clear" could swallow a dark one.
+    let mut colours = std::collections::HashSet::new();
+    let exact = spots().filter(|spot| !same(spot)).all(|(x, y)| {
+        colours.insert(now.get_pixel(x, y).0);
+        colours.len() < 256
+    });
+    let mut part: Vec<u8> = spots()
+        .flat_map(|spot| if exact && same(&spot) { [0; 4] } else { now.get_pixel(spot.0, spot.1).0 })
+        .collect();
+    let mut frame = gif::Frame::from_rgba_speed((right - left) as u16, (bottom - top) as u16, &mut part, 30);
+    (frame.left, frame.top) = (left as u16, top as u16);
+    frame.dispose = gif::DisposalMethod::Keep;
+    Some(frame)
+}
+
+/// Whether `path` is a recording, not a picture.
+pub(crate) fn is_film(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ["mp4", "gif"].iter().any(|known| ext.eq_ignore_ascii_case(known)))
+}
+
+/// Opens a recording in the app the person watches videos with.
+pub(crate) fn play(path: &Path) {
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
+}
+
+/// A recording's picture as Explorer shows it, for the gallery.
+pub(crate) fn film_picture(path: &Path, side: u32) -> Option<RgbaImage> {
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&windows::core::HSTRING::from(path), None).ok()?;
+        let size = windows::Win32::Foundation::SIZE { cx: side as i32, cy: side as i32 };
+        let bitmap = item.GetImage(size, SIIGBF_THUMBNAILONLY).ok()?.0 as HBITMAP;
+        let mut about = BITMAP::default();
+        let known = GetObjectW(bitmap, size_of::<BITMAP>() as i32, (&raw mut about).cast()) != 0;
+        let (w, h) = (about.bmWidth, about.bmHeight.abs());
+        let mut taken = None;
+        if known && w > 0 && h > 0 {
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            };
+            let mut bgra = vec![0u8; (w * h * 4) as usize];
+            let dc = GetDC(null_mut());
+            if GetDIBits(dc, bitmap, 0, h as u32, bgra.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS) == h {
+                taken = Some(picture(&bgra, w as u32, h as u32));
+            }
+            ReleaseDC(null_mut(), dc);
+        }
+        DeleteObject(bitmap);
+        taken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_colours_are_the_ones_players_expect() {
+        let planes = |bgr: [u8; 3]| {
+            let bgra: Vec<u8> = (0..4).flat_map(|_| [bgr[0], bgr[1], bgr[2], 255]).collect();
+            let mut out = [0; 6];
+            to_nv12(&bgra, 2, &mut out);
+            (out[0], out[4], out[5])
+        };
+        assert_eq!(planes([0, 0, 0]), (16, 128, 128));
+        assert_eq!(planes([255, 255, 255]), (235, 128, 128));
+        // Red in BT.709: 63, 102, 240.
+        let (y, u, v) = planes([0, 0, 255]);
+        assert!(y.abs_diff(63) <= 1 && u.abs_diff(102) <= 1 && v.abs_diff(240) <= 1, "{y} {u} {v}");
+    }
+
+    #[test]
+    fn the_bar_never_covers_the_area_when_there_is_room() {
+        let screen = rect(0, 0, 1920, 1080);
+        assert_eq!(bar_spot(rect(100, 100, 600, 400), screen, (300, 40), 12), (250, 512));
+        assert_eq!(bar_spot(rect(100, 600, 600, 480), screen, (300, 40), 12), (250, 548));
+        assert_eq!(bar_spot(screen, screen, (300, 40), 12), (810, 1028));
+        assert_eq!(bar_spot(rect(0, 100, 100, 100), screen, (300, 40), 12).0, 12);
+    }
+
+    #[test]
+    fn areas_get_even_sides_or_a_reason() {
+        let area = fitted(rect(3, 5, 301, 201)).unwrap();
+        assert_eq!((area.left, area.top, area.right, area.bottom), (3, 5, 303, 205));
+        assert!(fitted(rect(0, 0, 20, 500)).is_err() && fitted(rect(0, 0, 5000, 1000)).is_err());
+    }
+
+    /// `n` pictures of a white square moving right over a blue ground.
+    fn moving(n: u32, w: u32, h: u32) -> Vec<Vec<u8>> {
+        (0..n)
+            .map(|i| {
+                (0..w * h)
+                    .flat_map(|at| {
+                        let (x, y) = (at % w, at / w);
+                        let on = x >= i * 4 && x < i * 4 + 20 && (20..40).contains(&y);
+                        if on { [255, 255, 255, 255] } else { [160, 60, 20, 255] }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_gif_plays_back_what_was_seen_and_for_as_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.gif");
+        let (w, h) = (200, 80);
+        let seen = moving(5, w, h);
+        let mut times: Vec<_> = seen.iter().cloned().zip((0..).map(|i| Duration::from_millis(80 * i))).collect();
+        // Nothing moved here: no picture of its own.
+        times.push((seen[4].clone(), Duration::from_millis(400)));
+        times.push((Vec::new(), Duration::from_millis(1000)));
+        write_gif(&path, w, h, times.into_iter()).unwrap();
+
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut read = options.read_info(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut screen = vec![0u8; (w * h * 4) as usize];
+        let (mut count, mut long) = (0, 0);
+        while let Some(frame) = read.read_next_frame().unwrap() {
+            for (i, pixel) in frame.buffer.as_chunks::<4>().0.iter().enumerate() {
+                if pixel[3] != 0 {
+                    let (x, y) = (i as u32 % u32::from(frame.width) + u32::from(frame.left), i as u32 / u32::from(frame.width) + u32::from(frame.top));
+                    screen[((y * w + x) * 4) as usize..][..4].copy_from_slice(pixel);
+                }
+            }
+            assert!(screen == picture(&seen[count], w, h).into_raw(), "picture {count}");
+            count += 1;
+            long += frame.delay;
+        }
+        assert_eq!((count, long), (5, 100));
+    }
+
+    /// Writes a real MP4 with Windows' encoder. Left out where there is none, as on N editions.
+    #[test]
+    fn a_video_is_written_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::env::var_os("BLINK_VIDEO_OUT").map_or(dir.path().join("a.mp4"), PathBuf::from);
+        let (w, h) = (322, 182);
+        let film = match Film::open(&path, w, h) {
+            Err(message) if message == NO_ENCODER => return println!("no encoder here"),
+            film => film.unwrap(),
+        };
+        let mut planes = vec![0; (w * h * 3 / 2) as usize];
+        for (n, seen) in moving(60, w, h).iter().enumerate() {
+            to_nv12(seen, w as usize, &mut planes);
+            film.add(&planes, n as u64).unwrap();
+        }
+        film.close().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(&bytes[4..8] == b"ftyp" && bytes.windows(4).any(|part| part == b"moov") && bytes.windows(4).any(|part| part == b"avc1"));
+    }
+}

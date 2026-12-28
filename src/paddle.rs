@@ -15,6 +15,10 @@ pub struct Package {
 }
 
 pub fn package() -> Option<Package> {
+    // A Store app may not fetch more program code after it is installed. Windows reads the words.
+    if crate::store::family().is_some() {
+        return None;
+    }
     #[cfg(target_os = "linux")]
     if crate::update::install_method() == crate::update::InstallMethod::Flatpak {
         return None;

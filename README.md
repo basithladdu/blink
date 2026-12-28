@@ -56,6 +56,10 @@ It never presses Send.
 
 Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Then hold **Drag** and pull the finished picture into any app.
 
+### Record the screen
+
+Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, pick **Record**, then click a window or drag a box. Choose **Record video** (MP4) or **Record GIF**. Press **Stop**, or the same keys again, and the file is ready to paste or drag into a chat. It is also in the gallery. Blink does not record sound. A GIF stops by itself after two minutes.
+
 ### Hide private details
 
 <div align="center"><img src=".github/assets/hide.png" width="640" alt="An email address, a phone number and three secret keys covered in black"></div>

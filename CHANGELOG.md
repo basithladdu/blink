@@ -4,6 +4,11 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.4.0, not released yet
+
+- Record: a part of the screen, a window or a full screen, as an MP4 video or a GIF. A small bar shows the time and a Stop button, and is left out of the recording. No sound is recorded.
+- The gallery shows recordings beside screenshots, and plays them.
+
 ### 0.3.0, 28 December 2026
 
 - Pin: keep a screenshot on top of your other windows. Drag to move it, scroll to resize it.

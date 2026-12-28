@@ -29,6 +29,7 @@ Not checked: every line of all 821 libraries.
 - **Pasting:** only when you click the small picture. Blink then presses Ctrl+V (Shift+Insert in some terminals) in the window you were using. It never presses Enter.
 - **Clipboard:** a screenshot is copied when you let go. While a terminal is in front, the file path is put beside the picture, and taken away when you leave the terminal.
 - **Long page:** Blink turns the mouse wheel over the part you picked. Esc stops it.
+- **Record:** Blink films only the part you pick, after you press Record, until you press Stop. No sound. The video stays in Pictures.
 - **Copy words:** Windows reads the words on your PC. Nothing is sent.
 - **Files:** screenshots are kept in Pictures, in the Blink folder.
 - **Start-up:** Blink starts with Windows. You can switch that off in the first window or in Settings.

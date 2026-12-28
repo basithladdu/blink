@@ -219,7 +219,8 @@ impl Default for Settings {
             star_answered: true,
             check_updates: false,
             ocr_engine: None,
-            takeover: true,
+            // The Store asks that a person turns this on themselves; the installer says it up front.
+            takeover: crate::store::family().is_none(),
             keep: true,
             thumb: true,
         }
@@ -231,6 +232,9 @@ impl Default for Settings {
 pub fn dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("ENQUADRE_SETTINGS_DIR") {
         return PathBuf::from(dir);
+    }
+    if let Some(dir) = crate::store::folder("LocalState") {
+        return dir.join("Blink");
     }
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)

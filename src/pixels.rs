@@ -811,7 +811,7 @@ pub fn blend(dc: HDC, x: i32, y: i32, sprite: &crate::chrome::Sprite) {
 }
 
 /// Draws the current mouse pointer into `dc`, whose origin is the screen point (`x`, `y`).
-fn draw_cursor(dc: HDC, x: i32, y: i32) {
+pub fn draw_cursor(dc: HDC, x: i32, y: i32) {
     unsafe {
         let mut info = CURSORINFO {
             cbSize: size_of::<CURSORINFO>() as u32,

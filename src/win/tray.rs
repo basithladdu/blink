@@ -17,6 +17,9 @@ pub(super) fn startup_command() -> Option<Vec<u16>> {
 
 pub(crate) fn starts_with_windows() -> bool {
     use windows_sys::Win32::System::Registry::*;
+    if crate::store::family().is_some() {
+        return crate::store::startup::on();
+    }
     let Some(expected) = startup_command() else {
         return false;
     };
@@ -45,6 +48,12 @@ pub(crate) fn set_start_with_windows(on: bool) {
 
 pub(super) fn toggle_startup() {
     use windows_sys::Win32::System::Registry::*;
+    if crate::store::family().is_some() {
+        if !crate::store::startup::set(!starts_with_windows()) {
+            alert(null_mut(), "Windows did not change this. Open Windows Settings, then Apps, then Startup, and switch Blink there.");
+        }
+        return;
+    }
     let result = unsafe {
         if starts_with_windows() {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Blink"))

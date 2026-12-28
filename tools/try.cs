@@ -156,6 +156,14 @@ static class Try {
                 for (int k = 1; k <= 30; k++) { SetCursorPos(n[0] + (n[2] - n[0]) * k / 30, n[1] + (n[3] - n[1]) * k / 30); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(25); }
                 for (int k = 0; k < 6; k++) { mouse_event(1, k % 2 == 0 ? 1 : -1, 0, 0, UIntPtr.Zero); Thread.Sleep(50); }
                 mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+            } else if (s[0] == "in") {       // x,y,title: clicks there inside the widest window with that title; screenshots cannot show the recording bar
+                var u = s[1].Split(new[] { ',' }, 3); var best = new RECT(); var b = new StringBuilder(300);
+                EnumWindows((h, p) => { RECT r; GetWindowText(h, b, 300); if (IsWindowVisible(h) && b.ToString() == u[2] && GetWindowRect(h, out r) && (r.R - r.L) * (r.B - r.T) > (best.R - best.L) * (best.B - best.T) && r.B - r.T > 20 && r.R - r.L > 20) best = r; return true; }, IntPtr.Zero);
+                if (best.R == best.L) { Console.WriteLine("stopped: no window " + u[2]); return 1; }
+                int cx = best.L + int.Parse(u[0]), cy = best.T + int.Parse(u[1]); Console.WriteLine(u[2] + " at " + best.L + "," + best.T + " size " + (best.R - best.L) + "x" + (best.B - best.T));
+                SetCursorPos(cx, cy); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(150);
+                if (cx < best.L || cx > best.R || cy > best.B) return 1;
+                if (u[0] != "0") { mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
             } else if (s[0] == "hover") {
                 var n = Array.ConvertAll(s[1].Split(','), int.Parse); SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "rclick") {

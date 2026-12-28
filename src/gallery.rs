@@ -65,6 +65,29 @@ fn is_picture(path: &Path) -> bool {
         .is_some_and(|ext| ["png", "jpg", "jpeg", "webp"].iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
+/// A picture, or a recording Blink made.
+fn is_shown(path: &Path) -> bool {
+    is_picture(path) || crate::win::is_film(path)
+}
+
+/// Opens a picture in the editor, and plays a recording.
+fn open(path: &Path) {
+    if crate::win::is_film(path) {
+        crate::win::play(path);
+    } else {
+        crate::win::edit_file(path);
+    }
+}
+
+/// Reads the small picture for a tile.
+fn small(path: &Path) -> Option<image::RgbaImage> {
+    if crate::win::is_film(path) {
+        let whole = crate::win::film_picture(path, THUMB.0.max(THUMB.1))?;
+        return Some(image::DynamicImage::from(whole).thumbnail(THUMB.0, THUMB.1).into_rgba8());
+    }
+    Some(image::open(path).ok()?.thumbnail(THUMB.0, THUMB.1).into_rgba8())
+}
+
 /// Copies `from` into `folder` as its newest picture, under a new name if that one is taken.
 fn add(from: &Path, folder: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
@@ -90,7 +113,7 @@ fn pictures(folder: &Path) -> Vec<(SystemTime, PathBuf)> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| is_picture(&entry.path()))
+        .filter(|entry| is_shown(&entry.path()))
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .collect();
     found.sort_by(|a, b| b.cmp(a));
@@ -160,16 +183,15 @@ impl Gallery {
     fn read(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             for path in paths {
-                let small = async || {
+                let read_small = async || {
                     let read = path.clone();
-                    let small = async move { Some(image::open(read).ok()?.thumbnail(THUMB.0, THUMB.1).into_rgba8()) };
-                    cx.background_executor().spawn(small).await
+                    cx.background_executor().spawn(async move { small(&read) }).await
                 };
-                let small = match small().await {
+                let small = match read_small().await {
                     None => {
                         // Perhaps still being written.
                         cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
-                        small().await
+                        read_small().await
                     }
                     read => read,
                 };
@@ -223,12 +245,12 @@ impl Gallery {
             let (added, now) = cx
                 .background_executor()
                 .spawn(async move {
-                    let added = new.iter().filter(|path| is_picture(path) && add(path, &folder).is_ok()).count();
+                    let added = new.iter().filter(|path| is_shown(path) && add(path, &folder).is_ok()).count();
                     (added, pictures(&folder))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.say = if added > 0 { "Added to the gallery." } else { "Only pictures can be added." };
+                this.say = if added > 0 { "Added to the gallery." } else { "Only pictures, GIFs and MP4 videos can be added." };
                 this.refresh(now, cx);
                 cx.notify();
             });
@@ -342,6 +364,7 @@ impl Render for Gallery {
             (0, all) => format!("{all} screenshots. Drag any of them into an app."),
             (picked, _) => format!("{picked} picked"),
         };
+        let film = self.shots.iter().any(|shot| shot.picked && crate::win::is_film(&shot.path));
         let bar = div()
             .flex()
             .items_center()
@@ -351,9 +374,9 @@ impl Render for Gallery {
                 Self::button("copy", copy, count > 0, true)
                     .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
             )
-            .child(Self::button("edit", "Edit".into(), count == 1, false).on_click(cx.listener(|this, _, _, _| {
+            .child(Self::button("edit", if film { "Play" } else { "Edit" }.into(), count == 1, false).on_click(cx.listener(|this, _, _, _| {
                 if let [path] = &this.picked()[..] {
-                    crate::win::edit_file(path);
+                    open(path);
                 }
             })))
             .child(Self::button("show", "Show in folder".into(), count == 1, false).on_click(cx.listener(|this, _, _, _| {
@@ -371,6 +394,7 @@ impl Render for Gallery {
         let mut tiles = self.shots.iter().take(self.shown).enumerate().map(|(i, shot)| {
             div()
                 .id(i)
+                .relative()
                 .w(px(184.))
                 .h(px(118.))
                 .flex_none()
@@ -389,7 +413,7 @@ impl Render for Gallery {
                     if let Some(shot) = this.shots.get_mut(i) {
                         if event.click_count() == 2 {
                             shot.picked = true;
-                            crate::win::edit_file(&shot.path);
+                            open(&shot.path);
                         } else {
                             shot.picked = !shot.picked;
                         }
@@ -405,6 +429,20 @@ impl Render for Gallery {
                 })
                 .when_some(shot.thumb.clone(), |tile, thumb| {
                     tile.child(img(thumb).w(px(176.)).h(px(110.)).object_fit(gpui::ObjectFit::ScaleDown))
+                })
+                .when(crate::win::is_film(&shot.path), |tile| {
+                    let gif = shot.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif"));
+                    tile.child(
+                        div()
+                            .absolute()
+                            .left(px(6.))
+                            .bottom(px(6.))
+                            .px(px(6.))
+                            .rounded(px(4.))
+                            .bg(rgba(0x141416e0))
+                            .text_size(px(12.))
+                            .child(if gif { "GIF" } else { "Video" }),
+                    )
                 })
         });
         let mut from = 0;

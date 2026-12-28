@@ -6,6 +6,7 @@ mod editor;
 mod long;
 mod overlay;
 mod pin;
+mod rec;
 mod shortcut;
 mod thumb;
 mod tray;
@@ -18,6 +19,7 @@ use editor::*;
 use overlay::*;
 use shortcut::*;
 pub(crate) use thumb::{drag_files, dragged};
+pub(crate) use rec::{film_picture, is_film, play};
 use thumb::{after_shot, spare_folder};
 use tray::*;
 
@@ -36,7 +38,7 @@ use windows_sys::{
         Graphics::{Dwm::*, Gdi::*},
         System::{
             DataExchange::IsClipboardFormatAvailable,
-            LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
+            LibraryLoader::{GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, LoadLibraryW},
         },
         UI::{
             Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*,
@@ -59,6 +61,8 @@ const COUNTDOWN: usize = 4;
 /// The little picture after a screenshot.
 const THUMB: usize = 5;
 const PIN: usize = 6;
+/// The recording bar, and the lines around what is recorded.
+const REC_BAR: usize = 7;
 /// A settings or welcome process exited; the capture settings may have changed.
 const SETTINGS_CLOSED: u32 = WM_APP + 3;
 /// An update check finished on a worker thread.
@@ -73,6 +77,8 @@ const SHOT_SAVED: u32 = WM_APP + 7;
 const LONG_DONE: u32 = WM_APP + 8;
 /// The capture screen closed: the little picture comes back if nothing new was taken.
 const THUMB_BACK: u32 = WM_APP + 9;
+/// A recording is saved, or could not be.
+const REC_DONE: u32 = WM_APP + 10;
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
 
 #[derive(Clone)]
@@ -241,7 +247,7 @@ fn idle() -> bool {
     APP.with(|app| {
         let app = app.borrow();
         app.window.is_null()
-    }) && !long::BUSY.load(std::sync::atomic::Ordering::Acquire)
+    }) && !long::BUSY.load(std::sync::atomic::Ordering::Acquire) && !rec::active()
 }
 
 fn monitor_info(anchor: POINT) -> Option<MONITORINFO> {
@@ -460,6 +466,8 @@ fn run_after(image: RgbaImage, saved: Option<PathBuf>, tray: usize) {
 /// at once.
 pub(crate) fn copy_pictures(hwnd: HWND, paths: &[PathBuf]) -> bool {
     if let [path] = paths
+        // A GIF copied as a picture would stand still.
+        && !is_film(path)
         && let Ok(image) = image::open(path)
     {
         return copy(hwnd, &image.into_rgba8());
@@ -583,6 +591,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     thumb::back();
                     return 0;
                 }
+                REC_DONE => {
+                    rec::finished();
+                    return 0;
+                }
                 UPDATE_CHECKED => {
                     drain_update_results();
                     return 0;
@@ -653,6 +665,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return 0;
                 }
                 WM_DESTROY => {
+                    rec::quit();
                     UnregisterHotKey(hwnd, MAIN_HOTKEY);
                     tray_icon(hwnd, NIM_DELETE);
                     PostQuitMessage(0);
@@ -664,6 +677,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return thumb::message(hwnd, msg, wp, lp);
         } else if kind == PIN {
             return pin::message(hwnd, msg, wp, lp);
+        } else if kind == REC_BAR {
+            return rec::message(hwnd, msg, wp, lp);
         } else {
             match msg {
                 WM_ERASEBKGND => return 1,

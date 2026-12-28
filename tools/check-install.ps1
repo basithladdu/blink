@@ -30,6 +30,12 @@ Check 'Win+Shift+S opened Blink, two pictures kept' (@(Get-ChildItem $pictures -
 & $try do key:44 need:Blink wait:300 key:27 wait:500
 Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 
+# The Record button, found from the strip's middle: its place depends on the screen's size.
+& $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5b-tools.png" key:27 wait:500
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:200,200,700,500 wait:900 "in:160,32,Blink recording" wait:1500 hover:500,350 wait:1000 "in:110,32,Blink recording" wait:3000 "shot:$Shots\5c-recorded.png"
+Check 'a GIF was recorded' (@(Get-ChildItem $pictures -Filter *.gif -EA 0).Count -eq 1)
+Remove-Item "$pictures\*.gif" -EA 0
+
 Start-Process "$app\Uninstall.exe"; Start-Sleep 4; Shot '6-remove'
 & $try do key:13 wait:5000; Shot '7-removed'
 & $try do key:13 wait:2000

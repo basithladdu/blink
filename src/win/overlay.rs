@@ -167,7 +167,7 @@ impl Overlay {
     /// Puts the strip of tools at the top of the monitor the pointer is on.
     fn place_tools(&mut self, at: Point) {
         let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
-        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Long, Tool::Words, Tool::Several, Tool::Delay]
+        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay]
             .into_iter()
             .filter(|tool| match tool {
                 Tool::All => screens > 1,
@@ -187,10 +187,10 @@ impl Overlay {
         self.mode = mode;
         self.line.clear();
         let free = mode == Tool::Free;
-        self.sel.toggles.snap = !free && (self.saved.snap || mode == Tool::Long);
+        self.sel.toggles.snap = !free && (self.saved.snap || matches!(mode, Tool::Long | Tool::Record));
         self.sel.toggles.loupe = !free && self.saved.loupe;
         self.sel.toggles.guides = !free && self.saved.guides;
-        self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Words);
+        self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Words | Tool::Record);
         self.hint = None;
         if mode == Tool::Long {
             self.several = false;
@@ -198,6 +198,9 @@ impl Overlay {
         } else if mode == Tool::Words {
             self.several = false;
             self.set_hint(chrome::words_hint);
+        } else if mode == Tool::Record {
+            self.several = false;
+            self.set_hint(chrome::record_hint);
         } else if self.several {
             self.set_hint(chrome::several_hint);
         }
@@ -516,6 +519,10 @@ pub(super) fn prepare_overlay_window() {
 /// A shortcut was pressed, or Capture chosen in the tray (which counts as the main shortcut):
 /// wait out the saved delay, then capture.
 pub(super) fn start_capture(trigger: settings::Trigger) {
+    // The same keys end a recording.
+    if rec::active() {
+        return rec::stop();
+    }
     let (quick, delay) = APP.with(|app| {
         let app = app.borrow();
         (app.capture_settings.quick_actions(trigger), app.capture_settings.delay)
@@ -839,6 +846,7 @@ fn quick_action(hwnd: HWND) {
     match mode {
         Tool::Long => return long_page(hwnd),
         Tool::Words => return copy_words(hwnd),
+        Tool::Record => return record_area(hwnd),
         _ => {}
     }
     if several {
@@ -913,15 +921,29 @@ fn copy_words(hwnd: HWND) {
     });
 }
 
-/// Closes the capture screen and scrolls what is under the selection.
-fn long_page(hwnd: HWND) {
-    let area = APP.with(|app| {
+/// The selection in screen pixels.
+fn selected_area() -> Option<RECT> {
+    APP.with(|app| {
         let app = app.borrow();
         let overlay = app.overlay.as_ref()?;
         let r = overlay.selection();
         let (x, y) = (overlay.desktop.left, overlay.desktop.top);
         Some(RECT { left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y })
-    });
+    })
+}
+
+/// Closes the capture screen and gets ready to record what is under the selection.
+fn record_area(hwnd: HWND) {
+    let area = selected_area();
+    let target = close(hwnd, true);
+    if let Some(area) = area {
+        rec::choose(area, target);
+    }
+}
+
+/// Closes the capture screen and scrolls what is under the selection.
+fn long_page(hwnd: HWND) {
+    let area = selected_area();
     close(hwnd, true);
     if let Some(area) = area {
         if area.right - area.left < 60 || area.bottom - area.top < 60 {
@@ -943,7 +965,10 @@ fn use_tool(hwnd: HWND, tool: Tool) {
             let response = APP.with(|app| {
                 let mut app = app.borrow_mut();
                 let overlay = app.overlay.as_mut()?;
-                overlay.set_mode(Tool::Area);
+                // "Record", then "Full screen", records the full screen.
+                if overlay.mode != Tool::Record {
+                    overlay.set_mode(Tool::Area);
+                }
                 Some(match tool {
                     Tool::Again => overlay.sel.key(Key::Repeat, Mods::default()),
                     Tool::All => {
@@ -977,7 +1002,7 @@ fn toggle_several(hwnd: HWND) {
     APP.with(|app| {
         if let Some(overlay) = app.borrow_mut().overlay.as_mut() {
             overlay.several = !overlay.several;
-            if matches!(overlay.mode, Tool::Long | Tool::Words) {
+            if matches!(overlay.mode, Tool::Long | Tool::Words | Tool::Record) {
                 overlay.mode = Tool::Area;
             }
             overlay.set_mode(overlay.mode);

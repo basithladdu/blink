@@ -167,6 +167,5 @@ Copyright © 2026 Microck, for enquadre. Changes © 2026 WEDEVIT. Editor layout 
 
 Made at [WEDEVIT](https://www.wedevit.in), a startup agency.
 
-<a href="https://buymeacoffee.com/basithladdu"><img src=".github/assets/coffee.svg" width="240" alt="Buy me a coffee"></a>
 
 </div>

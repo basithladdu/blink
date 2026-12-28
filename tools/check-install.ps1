@@ -41,6 +41,12 @@ Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:200,200,700,500 wait:900 "in:160,32,Blink recording" wait:1500 hover:500,350 wait:1000 "in:110,32,Blink recording" wait:3000 "shot:$Shots\5c-recorded.png"
 Check 'a GIF was recorded' (@(Get-ChildItem $pictures -Filter *.gif -EA 0).Count -eq 1)
 Remove-Item "$pictures\*.gif" -EA 0
+# Again, as a video, stopped with the same keys that open Blink.
+& $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5d-tools.png" key:27 wait:500
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT2 wait:400 drag:200,200,700,500 wait:900 "in:60,32,Blink recording" wait:2500 key:91+16+83 wait:4000 "shot:$Shots\5e-video.png"
+$film = @(Get-ChildItem $pictures -Filter *.mp4 -EA 0)
+Check 'a video was recorded and stopped with Win+Shift+S' ($film.Count -eq 1 -and $film[0].Length -gt 5000)
+Remove-Item "$pictures\*.mp4" -EA 0
 
 Start-Process "$app\Uninstall.exe"; Show 'Blink Uninstall' 263 166; Shot '6-remove'
 & $try do key:13 wait:5000; Shot '7-removed'

@@ -4,10 +4,12 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
-### 0.4.0, not released yet
+### 0.4.0, 28 December 2026
 
 - Record: a part of the screen, a window or a full screen, as an MP4 video or a GIF. A small bar shows the time and a Stop button, and is left out of the recording. No sound is recorded.
 - The gallery shows recordings beside screenshots, and plays them.
+- Win+Shift+S opens Blink as soon as it is installed. Before, it opened the Snipping Tool until you pressed Done in the welcome window. Enter now presses Done too.
+- Uninstalling also removes Blink's temporary copies and one empty file it used to leave behind.
 
 ### 0.3.0, 28 December 2026
 

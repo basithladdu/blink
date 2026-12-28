@@ -112,6 +112,9 @@ Section "Uninstall"
   ; Only Blink's own settings. Screenshots are in Pictures\Blink and are never touched.
   Delete "$LOCALAPPDATA\Blink\settings.txt"
   Delete "$LOCALAPPDATA\Blink\settings.lock"
+  Delete "$LOCALAPPDATA\Blink\update.lock"
+  ; Working copies of pictures that were dragged or pasted.
+  RMDir /r "$TEMP\Blink"
   RMDir "$LOCALAPPDATA\Blink"
   ; Start with Windows points at the removed exe.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Blink"

@@ -31,7 +31,7 @@ Check 'Win+Shift+S opens Blink while the welcome window is open' ($LASTEXITCODE 
 Check 'Enter pressed Done' (@(Get-Process Blink).Count -eq 1)
 Get-ChildItem "$env:LOCALAPPDATA\Blink" -EA 0 | ForEach-Object { $_.Name; Get-Content $_.FullName }
 
-& $try do key:91+16+83 need:Blink wait:400 drag:200,200,500,380 wait:300 key:65 wait:200 drag:560,200,800,420 wait:300 "shot:$Shots\5-two-boxes.png" key:13 wait:1200
+& $try do key:91+16+83 need:Blink wait:400 key:65 wait:300 drag:200,200,500,380 wait:300 drag:560,200,800,420 wait:300 "shot:$Shots\5-two-boxes.png" key:13 wait:1200
 Check 'Win+Shift+S opened Blink, two pictures kept' (@(Get-ChildItem $pictures -EA 0).Count -eq 2)
 & $try do key:44 need:Blink wait:300 key:27 wait:500
 Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
@@ -47,7 +47,9 @@ Start-Process "$app\Uninstall.exe"; Show 'Blink Uninstall' 263 166; Shot '6-remo
 & $try do key:13 wait:2000
 Check 'app is stopped' (-not (Get-Process Blink -EA 0))
 Check 'app folder is gone' (-not (Test-Path $app))
+Get-ChildItem -Recurse "$env:LOCALAPPDATA\Blink" -EA 0 | ForEach-Object { "left: $($_.FullName)" }
 Check 'settings are gone' (-not (Test-Path "$env:LOCALAPPDATA\Blink"))
+Check 'no working copies are left' (-not (Test-Path "$env:TEMP\Blink"))
 Check 'not listed in Windows apps' (-not (Test-Path $key))
 Check 'does not start with Windows' (-not (Get-ItemProperty $run -EA 0).Blink)
 Check 'screenshots are kept' (@(Get-ChildItem $pictures -EA 0).Count -eq 2)

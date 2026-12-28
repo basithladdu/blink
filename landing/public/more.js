@@ -13,6 +13,11 @@
     [530, end],
   ];
   let later = [];
+  // Every dot walks in from 0 and takes its own measured time, ten times slower.
+  const dots = () => document.querySelectorAll('.dots circle').forEach(c => {
+    const ms = +c.getAttribute('cx');
+    c.animate([{ translate: `-${ms}px` }, { translate: '0px' }], { duration: ms * SLOW, easing: 'linear' });
+  });
   const go = () => {
     later.forEach(clearTimeout);
     later = lines.map(([ms, line]) => setTimeout(() => { tale.textContent = line; }, ms * SLOW));
@@ -26,7 +31,9 @@
     });
   };
   if (!calm.matches && race.animate) {
-    run.hidden = false; run.addEventListener('click', go);
+    run.hidden = false; const first = new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); dots(); } }, { threshold: .6 });
+    first.observe(document.querySelector('.tries'));
+    run.addEventListener('click', () => { first.disconnect(); go(); dots(); });
     new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); go(); } }, { threshold: 1 }).observe(race);
   } else run.parentElement.hidden = true;
 

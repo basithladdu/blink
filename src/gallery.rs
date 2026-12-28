@@ -27,7 +27,7 @@ struct Gallery {
     shots: Vec<Shot>,
     shown: usize,
     keys: FocusHandle,
-    say: &'static str,
+    say: gpui::SharedString,
     /// The groups on screen, to notice when time moves a picture into the next one.
     groups: Vec<(&'static str, usize)>,
 }
@@ -72,7 +72,9 @@ fn is_shown(path: &Path) -> bool {
 
 /// Opens a picture in the editor, and plays a recording.
 fn open(path: &Path) {
-    if crate::win::is_film(path) {
+    // Explorer makes the small picture of a very long page without filling the memory.
+    let huge = image::image_dimensions(path).is_ok_and(|(w, h)| u64::from(w) * u64::from(h) > 60_000_000);
+    if huge || crate::win::is_film(path) {
         crate::win::play(path);
     } else {
         crate::win::edit_file(path);
@@ -127,7 +129,7 @@ impl Gallery {
             .map(|(taken, path)| Shot { taken, path, thumb: None, picked: false })
             .collect::<Vec<_>>();
         let groups = groups(&shots);
-        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "", groups };
+        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "".into(), groups };
         gallery.more(cx);
         // New screenshots show up while it is open.
         cx.spawn(async move |this, cx| {
@@ -250,7 +252,7 @@ impl Gallery {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.say = if added > 0 { "Added to the gallery." } else { "Only pictures, GIFs and MP4 videos can be added." };
+                this.say = if added > 0 { "Added to the gallery." } else { "Only pictures, GIFs and MP4 videos can be added." }.into();
                 this.refresh(now, cx);
                 cx.notify();
             });
@@ -264,7 +266,7 @@ impl Gallery {
 
     /// Picks the pictures `from..to`, or lets them go when all of them are picked already.
     fn pick_group(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        self.say = "";
+        self.say = "".into();
         let to = to.min(self.shown);
         if let Some(shots) = self.shots.get_mut(from..to) {
             let on = !shots.iter().all(|shot| shot.picked);
@@ -308,8 +310,38 @@ impl Gallery {
                 // Picks left behind would be swept up by the next Delete.
                 this.shots.iter_mut().for_each(|shot| shot.picked = false);
             }
-            this.say = if copied { "Copied. Paste anywhere." } else { "Could not copy. Try again." };
+            this.say = if copied { "Copied. Paste anywhere." } else { "Could not copy. Try again." }.into();
         });
+    }
+
+    /// The More menu for the picked pictures, oldest first as they were taken.
+    fn menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut paths = self.picked();
+        paths.reverse();
+        let owner = crate::win::editor_hwnd(window) as usize;
+        cx.spawn(async move |this, cx| {
+            // Outside `update`: the menu runs its own message loop.
+            let Some(task) = crate::win::ask(owner as _, paths.len()) else { return };
+            let _ = this.update(cx, |this, cx| {
+                this.say = "Working on it...".into();
+                cx.notify();
+            });
+            let (made, now) = cx
+                .background_executor()
+                .spawn(async move { (crate::win::make(&task, &paths, &[]), pictures(&settings::gallery_folder())) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.say = match made {
+                    Ok(made) if crate::win::give(owner as _, &made) => made.say.into(),
+                    Ok(_) => "Could not copy it. Try again.".into(),
+                    Err(error) => error.into(),
+                };
+                this.shots.iter_mut().for_each(|shot| shot.picked = false);
+                this.refresh(now, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -319,7 +351,7 @@ impl Gallery {
             this.shots.retain(|shot| shot.path.exists());
             this.shown = this.shown.saturating_sub(before - this.shots.len());
             this.groups = groups(&this.shots);
-            this.say = if moved { "Moved to the Recycle Bin." } else { "Could not delete." };
+            this.say = if moved { "Moved to the Recycle Bin." } else { "Could not delete." }.into();
         });
     }
 
@@ -359,7 +391,7 @@ impl Render for Gallery {
         let count = self.shots.iter().filter(|shot| shot.picked).count();
         let copy = if count > 1 { format!("Copy {count}") } else { "Copy".to_owned() };
         let status = match (count, self.shots.len()) {
-            _ if !self.say.is_empty() => self.say.to_owned(),
+            _ if !self.say.is_empty() => self.say.to_string(),
             (0, 1) => "1 screenshot".to_owned(),
             (0, all) => format!("{all} screenshots. Drag any of them into an app."),
             (picked, _) => format!("{picked} picked"),
@@ -379,6 +411,9 @@ impl Render for Gallery {
                     open(path);
                 }
             })))
+            .child(Self::button("more", "More".into(), count > 0 && !film, false).when(count > 0 && !film, |b| {
+                b.on_click(cx.listener(|this, _, window, cx| this.menu(window, cx)))
+            }))
             .child(Self::button("show", "Show in folder".into(), count == 1, false).on_click(cx.listener(|this, _, _, _| {
                 if let [path] = &this.picked()[..] {
                     crate::win::reveal(path);
@@ -409,7 +444,7 @@ impl Render for Gallery {
                 .cursor_pointer()
                 .hover(|s| s.border_color(if shot.picked { rgb(ACCENT) } else { rgba(FOCUS) }))
                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                    this.say = "";
+                    this.say = "".into();
                     if let Some(shot) = this.shots.get_mut(i) {
                         if event.click_count() == 2 {
                             shot.picked = true;

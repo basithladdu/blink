@@ -80,12 +80,12 @@ pub fn generate(out: &Path) {
         ("LONG_HINT", "Click the page, or drag a box over the part that scrolls."),
         ("LONG_BUSY", "Scrolling and joining. Press Esc to stop."),
         ("T_AREA", "Area or window"), ("T_FREE", "Freehand"), ("T_SCREEN", "Full screen"), ("T_ALL", "All screens"),
-        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over words or a QR code. The text is copied."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
+        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_PAGE", "Whole web page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over words or a QR code. The text is copied."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
         ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
         ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin"),
         ("T_RECORD", "Record"), ("RECORD_HINT", "Click a window, or drag a box over what you want to record."),
         ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_CANCEL", "Cancel"), ("REC_STOP", "Stop"),
-        ("PLAY", "Play"), ("FOLDER", "Folder")] {
+        ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("MORE", "More")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
         if !["COPY", "SAVE", "EDIT"].contains(&name) {

@@ -921,6 +921,71 @@ pub fn copy_text(owner: HWND, text: &str) -> bool {
     }
 }
 
+/// Puts a table on the clipboard: as cells for Excel and Word, as text with tabs elsewhere.
+pub fn copy_table(owner: HWND, text: &str, table: &str) -> bool {
+    if !copy_text(owner, text) {
+        return false;
+    }
+    // "HTML Format" begins with where its parts are, counted in bytes.
+    let (open, close) = ("<html><body><!--StartFragment-->", "<!--EndFragment--></body></html>");
+    let head = |a: usize, b: usize, c: usize, d: usize| {
+        format!("Version:0.9\r\nStartHTML:{a:010}\r\nEndHTML:{b:010}\r\nStartFragment:{c:010}\r\nEndFragment:{d:010}\r\n")
+    };
+    let start = head(0, 0, 0, 0).len();
+    let (from, to) = (start + open.len(), start + open.len() + table.len());
+    let all = head(start, to + close.len(), from, to) + open + table + close + "\0";
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, all.len());
+        let dest = if memory.is_null() { null_mut() } else { GlobalLock(memory).cast::<u8>() };
+        let mut added = false;
+        if !dest.is_null() {
+            std::ptr::copy_nonoverlapping(all.as_ptr(), dest, all.len());
+            GlobalUnlock(memory);
+            if OpenClipboard(owner) != 0 {
+                added = !SetClipboardData(RegisterClipboardFormatW(windows_sys::w!("HTML Format")), memory).is_null();
+                CloseClipboard();
+            }
+        }
+        if !added && !memory.is_null() {
+            windows_sys::Win32::Foundation::GlobalFree(memory);
+        }
+    }
+    // The text alone still pastes as a table.
+    true
+}
+
+/// One line of text as Windows writes it, in any language: how much ink each dot has.
+pub fn letters(text: &str, size: f32) -> image::GrayImage {
+    const NO_PREFIX_ONE_LINE: DRAW_TEXT_FORMAT = DT_NOPREFIX | DT_SINGLELINE;
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let empty = || image::GrayImage::new(1, 1);
+    unsafe {
+        let font = CreateFontW(
+            -(size.round() as i32), 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, ANTIALIASED_QUALITY as _, 0,
+            windows_sys::w!("Segoe UI"),
+        );
+        let mut area = RECT::default();
+        if let Some(probe) = CaptureFrame::new(1, 1) {
+            let before = SelectObject(probe.dc, font);
+            DrawTextW(probe.dc, wide.as_ptr(), wide.len() as i32, &mut area, NO_PREFIX_ONE_LINE | DT_CALCRECT);
+            SelectObject(probe.dc, before);
+        }
+        // A slanted last letter can reach past the measured end.
+        let (w, h) = ((area.right + size as i32 / 6).clamp(1, 30_000) as u32, area.bottom.clamp(1, 2_000) as u32);
+        let out = CaptureFrame::new(w, h).map_or_else(empty, |mut frame| {
+            let before = SelectObject(frame.dc, font);
+            SetBkMode(frame.dc, TRANSPARENT as _);
+            SetTextColor(frame.dc, 0x00ff_ffff);
+            DrawTextW(frame.dc, wide.as_ptr(), wide.len() as i32, &mut area, NO_PREFIX_ONE_LINE | DT_NOCLIP);
+            SelectObject(frame.dc, before);
+            let ink = frame.pixels_mut().chunks_exact(4).map(|dot| dot[1]).collect();
+            image::GrayImage::from_raw(w, h, ink).unwrap_or_else(empty)
+        });
+        DeleteObject(font);
+        out
+    }
+}
+
 /// The after-capture worker can finish after its originating window has closed.
 pub fn copy_text_from_worker(text: &str) -> bool {
     unsafe {

@@ -348,6 +348,25 @@ pub fn say(scale: f32, message: &str) -> Option<Sprite> {
     Some(notice(scale, (path, *width)))
 }
 
+/// Any other message, from its already written letters.
+#[cfg(windows)]
+pub fn tell(scale: f32, letters: &image::GrayImage) -> Sprite {
+    let (width, height) = (letters.width() as f32 / scale + 24., (letters.height() as f32 / scale + 16.).max(34.));
+    let mut out = sprite(&panel(width, height, 7., false, ""), width, height, scale, 0.);
+    let (left, top) = ((12. * scale) as usize, (out.height as usize).saturating_sub(letters.height() as usize) / 2);
+    for (x, y, ink) in letters.enumerate_pixels() {
+        let (x, y) = (x as usize + left, y as usize + top);
+        if x < out.width as usize && y < out.height as usize {
+            let at = (y * out.width as usize + x) * 4;
+            let a = u16::from(ink.0[0]);
+            for c in &mut out.rgba[at..at + 3] {
+                *c = ((u16::from(*c) * (255 - a) + 245 * a) / 255) as u8;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(windows)]
 pub fn long_busy(scale: f32) -> Sprite {
     notice(scale, LONG_BUSY)
@@ -363,6 +382,8 @@ pub enum Tool {
     All,
     Again,
     Long,
+    /// The web page in front, from its first line to its last.
+    Page,
     Words,
     Record,
     Several,
@@ -379,6 +400,7 @@ impl Tool {
             Tool::All => T_ALL,
             Tool::Again => T_AGAIN,
             Tool::Long => T_LONG,
+            Tool::Page => T_PAGE,
             Tool::Words => T_WORDS,
             Tool::Record => T_RECORD,
             Tool::Several => T_SEVERAL,
@@ -474,13 +496,26 @@ pub enum ThumbPart {
     Play,
     Folder,
     Gallery,
+    More,
     Close,
 }
 
+/// What the little picture stands for, which decides its buttons.
 #[cfg(windows)]
-const THUMB_PARTS: [(ThumbPart, (&str, f32)); 6] = [
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum ThumbKind {
+    #[default]
+    Shot,
+    Film,
+    /// A picture made from a screenshot, and a document made from some.
+    Made,
+    Paper,
+}
+
+#[cfg(windows)]
+const THUMB_PARTS: [(ThumbPart, (&str, f32)); 7] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE),
-    (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY),
+    (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY), (ThumbPart::More, MORE),
 ];
 /// The buttons after a recording.
 #[cfg(windows)]
@@ -489,8 +524,19 @@ const FILM_PARTS: [(ThumbPart, (&str, f32)); 5] = [
     (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY),
 ];
 #[cfg(windows)]
-fn thumb_parts(film: bool) -> &'static [(ThumbPart, (&'static str, f32))] {
-    if film { &FILM_PARTS } else { &THUMB_PARTS }
+const MADE_PARTS: [(ThumbPart, (&str, f32)); 6] = [
+    (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, OPEN),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::More, MORE),
+];
+#[cfg(windows)]
+fn thumb_parts(kind: ThumbKind) -> &'static [(ThumbPart, (&'static str, f32))] {
+    match kind {
+        ThumbKind::Shot => &THUMB_PARTS,
+        ThumbKind::Film => &FILM_PARTS,
+        ThumbKind::Made => &MADE_PARTS,
+        // Nothing more to do to a document.
+        ThumbKind::Paper => &MADE_PARTS[..5],
+    }
 }
 /// Pictures drawn in a pile; the badge counts the rest.
 #[cfg(windows)]
@@ -505,16 +551,16 @@ const THUMB_ROW: f32 = 172.;
 
 #[cfg(windows)]
 pub fn thumb_size() -> (f32, f32) {
-    // Wide enough for either row of buttons.
-    let wide = [false, true].map(|film| {
-        let (x, w) = *row_spans(&thumb_parts(film).iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD).last().unwrap();
+    // Wide enough for every row of buttons.
+    let wide = [ThumbKind::Shot, ThumbKind::Film, ThumbKind::Made].map(|kind| {
+        let (x, w) = *row_spans(&thumb_parts(kind).iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD).last().unwrap();
         x + w + BAR_PAD
     });
-    (wide[0].max(wide[1]), THUMB_ROW + BUTTON_H + BAR_PAD)
+    (wide.into_iter().fold(0., f32::max), THUMB_ROW + BUTTON_H + BAR_PAD)
 }
 
 #[cfg(windows)]
-pub fn thumb_part(scale: f32, film: bool, p: (i32, i32)) -> Option<ThumbPart> {
+pub fn thumb_part(scale: f32, kind: ThumbKind, p: (i32, i32)) -> Option<ThumbPart> {
     let (w, h) = thumb_size();
     let (x, y) = (p.0 as f32 / scale, p.1 as f32 / scale);
     if x < 0. || y < 0. || x >= w || y >= h {
@@ -523,7 +569,7 @@ pub fn thumb_part(scale: f32, film: bool, p: (i32, i32)) -> Option<ThumbPart> {
     if x >= w - 32. && y < 32. {
         return Some(ThumbPart::Close);
     }
-    let parts = thumb_parts(film);
+    let parts = thumb_parts(kind);
     match row_at(&row_spans(&parts.iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD), THUMB_ROW, scale, p) {
         Some(i) => Some(parts[i].0),
         None => (y < THUMB_ROW).then_some(ThumbPart::Paste),
@@ -544,11 +590,11 @@ fn thumb_fit(picture: &image::RgbaImage, bw: f32, bh: f32) -> image::RgbaImage {
 }
 
 /// The little picture shown after a screenshot, with its buttons. Several lie in a pile,
-/// the last of `smalls` on top, and `count` shows on them. A `film` has other buttons and a play mark.
+/// the last of `smalls` on top, and `count` shows on them. A recording has a play mark.
 #[cfg(windows)]
-pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, film: bool, hot: Option<ThumbPart>) -> Sprite {
+pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, kind: ThumbKind, hot: Option<ThumbPart>) -> Sprite {
     let (w, h) = thumb_size();
-    let parts = thumb_parts(film);
+    let parts = thumb_parts(kind);
     let labels: Vec<_> = parts.iter().map(|p| p.1).collect();
     let mut body = format!(
         r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#141416"/>"##,
@@ -595,7 +641,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, film: bool, 
     let inset = out.inset;
     let px = |v: f32| (v * scale) as i32 + inset;
     over(&mut out, &cross, px(w - 32.), px(12.));
-    if film {
+    if kind == ThumbKind::Film {
         let mark = play_mark(scale);
         over(&mut out, &mark, px(w / 2.) - mark.width as i32 / 2, px(THUMB_BOX.1 + THUMB_BOX.2 / 2.) - mark.height as i32 / 2);
     }
@@ -1035,9 +1081,9 @@ mod tests {
         for scale in [1., 1.25, 2.] {
             let picture = image::RgbaImage::from_pixel(3000, 9000, image::Rgba([9, 200, 9, 255]));
             let small = thumb_picture(scale, &picture);
-            let art = thumb(scale, std::slice::from_ref(&small), 3, false, None);
+            let art = thumb(scale, std::slice::from_ref(&small), 3, ThumbKind::Shot, None);
             let (w, h) = ((art.width as i32) - 2 * art.inset, (art.height as i32) - 2 * art.inset);
-            assert_eq!(thumb_part(scale, false, (w / 2, h / 4)), Some(ThumbPart::Paste));
+            assert_eq!(thumb_part(scale, ThumbKind::Shot, (w / 2, h / 4)), Some(ThumbPart::Paste));
             // The bar's buttons are where they are drawn, and the clock is not one of them.
             let bar = rec_bar(scale, None, None);
             let end = bar.width as i32 - 2 * bar.inset - 14;
@@ -1046,16 +1092,16 @@ mod tests {
             let bar = rec_bar(scale, Some(3599), None);
             let end = bar.width as i32 - 2 * bar.inset - 14;
             assert_eq!((rec_part(scale, true, (20, 20)), rec_part(scale, true, (end, 20))), (None, Some(RecPart::Stop)));
-            assert_eq!(thumb_part(scale, true, (w - 12, 12)), Some(ThumbPart::Close));
-            assert_eq!(thumb_part(scale, false, (w - 14, h - 14)), Some(ThumbPart::Gallery));
+            assert_eq!(thumb_part(scale, ThumbKind::Film, (w - 12, 12)), Some(ThumbPart::Close));
+            assert_eq!(thumb_part(scale, ThumbKind::Shot, (w - 14, h - 14)), Some(ThumbPart::More));
             // Tall, wide and tiny pictures all stay inside the box, alone or in a pile.
             for (pw, ph) in [(4000, 30), (30, 4000), (1, 1), (1920, 1080)] {
                 let small = thumb_picture(scale, &image::RgbaImage::from_pixel(pw, ph, image::Rgba([9, 9, 9, 255])));
                 for n in 1..=THUMB_PILE {
-                    thumb(scale, &vec![small.clone(); n], n, n == 1, None);
+                    thumb(scale, &vec![small.clone(); n], n, if n == 1 { ThumbKind::Film } else { ThumbKind::Made }, None);
                 }
             }
-            assert_eq!(thumb_part(scale, false, (w + 1, 12)), None);
+            assert_eq!(thumb_part(scale, ThumbKind::Paper, (w + 1, 12)), None);
         }
     }
 

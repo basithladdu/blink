@@ -29,7 +29,8 @@
 | **Freehand** | Draw round any shape. |
 | **Full screen** | One screen, or all of them together. |
 | **Same area** | The last box again, in one click. |
-| **Long page** | Blink scrolls down and joins it into one picture. Pages with moving parts may stop early. |
+| **Whole web page** | In a browser: one click, and Blink scrolls the page by itself from top to bottom and gives you one sharp picture, however long it is. You do not touch the mouse. |
+| **Long page** | The same for a box you draw, in any app that scrolls. Pages with moving parts may stop early. |
 | **Copy words** | Drag over any text, even in a photo or a video, or over a QR code. Paste it as text. |
 | **Several** | Drag as many boxes as you want, press <kbd>Enter</kbd>, paste them all at once. |
 | **In 3 seconds** | Time to open a menu first. |
@@ -49,6 +50,18 @@ A small picture waits in the corner:
 It never presses Send.
 
 <br clear="right">
+
+## Make it into what you need
+
+**More**, on the small picture, turns screenshots into the thing somebody asked you for. [See each one, with the raw files](https://blink.wedevit.in/uses).
+
+- **For a form or an office:** make it fit a file limit (50 KB, 200 KB and so on), one PDF on A4 pages, an exact size.
+- **For proof:** write the date, time and window on it, write "Only for my bank loan" across an ID, copy the file's fingerprint.
+- **For a report:** a Word file with numbered steps, an Excel file with the pictures, two pictures side by side.
+- **For the numbers in it:** copy a table into Excel, add up the amounts, copy a payment number. Blink puts a ? on a number it is not sure of. It cannot tell you if a payment is real.
+- **For sending:** cut a long picture so it stays readable on WhatsApp, black out one name everywhere, copy the words without broken lines.
+
+All of it happens on your PC.
 
 ## Mark it up
 

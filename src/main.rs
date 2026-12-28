@@ -13,6 +13,10 @@ mod editor_ui;
 mod mac_overlay;
 // Windows uses only the editor handoff; the capture-screen messages are for macOS and Linux.
 mod ocr;
+#[cfg(windows)]
+mod office;
+#[cfg(windows)]
+mod sheet;
 mod paddle;
 #[cfg_attr(windows, allow(dead_code))]
 mod protocol;

@@ -928,6 +928,7 @@ impl Render for SettingsView {
                 view.child(self.toggle("takeover", "Use Win + Shift + S and Print Screen", s.takeover, |s| s.takeover = !s.takeover, cx))
                     .child(self.toggle("keep", "Keep copied screenshots in the gallery", s.keep, |s| s.keep = !s.keep, cx))
                     .child(self.toggle("thumb", "Show a small picture after each screenshot", s.thumb, |s| s.thumb = !s.thumb, cx))
+                    .child(self.toggle("window-name", "Put the window's name in the file name", s.window_name, |s| s.window_name = !s.window_name, cx))
             })
             .when(crate::update::ENABLED, |view| view.child(updates));
 

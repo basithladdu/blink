@@ -4,6 +4,14 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.5.0, 28 December 2026
+
+- Whole web page: in a browser, one click captures the page from top to bottom, however long it is. Blink scrolls by itself. The picture has every dot the screen showed.
+- More, on the small picture and in the gallery: make it fit a file limit, one PDF on A4 pages, Word file with numbered steps, Excel file with the pictures, side by side, one below another, cut for WhatsApp, exact size, date and window name, "Only for ...", black out a word, copy as a table, copy the total, copy words without line breaks, copy a payment number, copy the file's fingerprint.
+- A setting to put the window's name in the file name. It is off until you switch it on.
+- Long page joins pages with repeating rows, fixed headers and pictures that load late more reliably. Very long pictures are written to disk in pieces, so they do not fill the memory.
+- What we learned the page scrolling from is written in docs/WHOLE-PAGE.md.
+
 ### 0.4.0, 28 December 2026
 
 - Record: a part of the screen, a window or a full screen, as an MP4 video or a GIF. A small bar shows the time and a Stop button, and is left out of the recording. No sound is recorded.

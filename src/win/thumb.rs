@@ -2,7 +2,7 @@
 //! the clipboard helper that gives terminals the file's path, as they cannot take a picture.
 
 use super::*;
-use chrome::ThumbPart;
+use chrome::{ThumbKind, ThumbPart};
 use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
 
 const GONE_TIMER: usize = 1;
@@ -18,6 +18,8 @@ struct Part {
     /// Where it is kept. Empty until the files are written, a moment after the screenshot.
     files: Vec<PathBuf>,
     count: usize,
+    /// The window that was in front.
+    title: String,
 }
 
 /// The last screenshot, on top of the ones taken while the little picture was still showing.
@@ -40,8 +42,8 @@ pub(super) struct Shot {
     at: (i32, i32),
     hot: Option<ThumbPart>,
     pressed: Option<(ThumbPart, Point)>,
-    /// A recording: its own buttons, and never part of a pile.
-    film: bool,
+    /// Only screenshots are ever part of a pile.
+    kind: ThumbKind,
     /// The window in front when the screenshot was taken: where a paste goes.
     target: HWND,
 }
@@ -103,7 +105,7 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
     // Still showing when this capture began: the new one goes on top of the pile.
     let (mut parts, smalls) = APP.with(|app| {
         let mut app = app.borrow_mut();
-        let shot = app.shot.as_mut().filter(|shot| shot.paused && !shot.film);
+        let shot = app.shot.as_mut().filter(|shot| shot.paused && shot.kind == ThumbKind::Shot);
         shot.map(|shot| (std::mem::take(&mut shot.parts), std::mem::take(&mut shot.smalls))).unwrap_or_default()
     });
     let fresh = parts.is_empty();
@@ -113,7 +115,7 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
         (app.capture_settings.thumb, app.capture_settings.keep)
     });
     let id = LAST_ID.fetch_add(1, Ordering::Relaxed) + 1;
-    parts.push(Part { id, files: saved.clone(), count: images.len() });
+    parts.push(Part { id, files: saved.clone(), count: images.len(), title: TITLE.lock().unwrap().clone() });
     let mut shot = Shot {
         parts,
         smalls,
@@ -160,16 +162,26 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
 
 /// A recording is saved at `path`; `first` is its first picture. It goes on the clipboard as a file.
 pub(super) fn after_film(path: PathBuf, first: RgbaImage, target: HWND) {
-    forget();
-    let (tray, show) = APP.with(|app| {
-        let app = app.borrow();
-        (app.tray, app.capture_settings.thumb)
-    });
+    let tray = APP.with(|app| app.borrow().tray);
     let copied = pixels::copy_files(tray, std::slice::from_ref(&path));
+    show_files(vec![path], first, ThumbKind::Film, copied, target);
+}
+
+/// The More menu made `files`, which are on the clipboard when `copied`.
+pub(super) fn after_made(files: Vec<PathBuf>, small: RgbaImage, paper: bool, copied: bool, target: HWND) {
+    show_files(files, small, if paper { ThumbKind::Paper } else { ThumbKind::Made }, copied, target);
+}
+
+fn show_files(files: Vec<PathBuf>, first: RgbaImage, kind: ThumbKind, copied: bool, target: HWND) {
+    // What was made from a screenshot still belongs to the same window.
+    let title = APP.with(|app| app.borrow().shot.as_ref().and_then(|shot| shot.parts.last()).map(|part| part.title.clone())).unwrap_or_default();
+    forget();
+    let show = APP.with(|app| app.borrow().capture_settings.thumb);
+    let count = files.len();
     let mut shot = Shot {
-        parts: vec![Part { id: LAST_ID.fetch_add(1, Ordering::Relaxed) + 1, files: vec![path], count: 1 }],
+        parts: vec![Part { id: LAST_ID.fetch_add(1, Ordering::Relaxed) + 1, files, count, title }],
         clipboard: if copied { unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() } } else { 0 },
-        film: true,
+        kind,
         target,
         ..Default::default()
     };
@@ -199,7 +211,7 @@ pub(super) fn spare_folder(fresh: bool) -> PathBuf {
 fn clear_spare(folder: &std::path::Path) {
     for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = file.path();
-        if path.extension().is_some_and(|e| e == "png") && file.file_name().to_string_lossy().starts_with("Blink_") {
+        if path.is_file() && file.file_name().to_string_lossy().starts_with("Blink_") {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -261,7 +273,7 @@ fn draw() {
     let shown = APP.with(|app| {
         let app = app.borrow();
         let shot = app.shot.as_ref().filter(|shot| !shot.hwnd.is_null())?;
-        Some((shot.hwnd, shot.at, shot.stay(), chrome::thumb(shot.scale, &shot.smalls, shot.count(), shot.film, shot.hot)))
+        Some((shot.hwnd, shot.at, shot.stay(), chrome::thumb(shot.scale, &shot.smalls, shot.count(), shot.kind, shot.hot)))
     });
     if let Some((hwnd, at, stay, art)) = shown {
         pixels::show_layered(hwnd, at.0, at.1, &art);
@@ -329,7 +341,7 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let app = app.borrow();
             let shot = app.shot.as_ref()?;
             let inset = chrome_inset(shot.scale);
-            chrome::thumb_part(shot.scale, shot.film, (x - inset, y - inset))
+            chrome::thumb_part(shot.scale, shot.kind, (x - inset, y - inset))
         })
     };
     match msg {
@@ -416,9 +428,9 @@ fn chrome_inset(scale: f32) -> i32 {
 
 fn act(part: ThumbPart) {
     let found = APP.with(|app| {
-        app.borrow().shot.as_ref().map(|shot| (shot.files(), shot.target, shot.parts.len() > 1, shot.all))
+        app.borrow().shot.as_ref().map(|shot| (shot.files(), shot.target, shot.parts.len() > 1, shot.all, shot.kind))
     });
-    let Some((files, target, pile, all)) = found else { return };
+    let Some((files, target, pile, all, kind)) = found else { return };
     match part {
         ThumbPart::Close => {
             hide();
@@ -427,7 +439,8 @@ fn act(part: ThumbPart) {
         ThumbPart::Paste if !pile || !files.is_empty() => {
             if (!still_ours() || pile && !all) && !files.is_empty() {
                 let tray = APP.with(|app| app.borrow().tray);
-                if copy_pictures(tray, &files) {
+                // What was made keeps its size and name only as a file.
+                if if kind == ThumbKind::Shot { copy_pictures(tray, &files) } else { pixels::copy_files(tray, &files) } {
                     own_clipboard(false);
                     APP.with(|app| {
                         if let Some(shot) = app.borrow_mut().shot.as_mut() {
@@ -449,6 +462,19 @@ fn act(part: ThumbPart) {
         ThumbPart::Play | ThumbPart::Folder if !files.is_empty() => {
             hide();
             if part == ThumbPart::Play { rec::play(&files[0]) } else { reveal(&files[0]) }
+        }
+        ThumbPart::More if !files.is_empty() => {
+            let titles = APP.with(|app| {
+                let app = app.borrow();
+                let parts = app.shot.as_ref().map(|shot| shot.parts.iter());
+                parts.into_iter().flatten().flat_map(|part| part.files.iter().map(|_| part.title.clone())).collect()
+            });
+            let hwnd = APP.with(|app| app.borrow().shot.as_ref().map_or(null_mut(), |shot| shot.hwnd));
+            unsafe { KillTimer(hwnd, GONE_TIMER) };
+            more::start(files, titles, target);
+            if APP.with(|app| app.borrow().shot.as_ref().is_some_and(|shot| shot.hwnd == hwnd)) && !hwnd.is_null() {
+                wait(hwnd);
+            }
         }
         ThumbPart::Edit if !files.is_empty() => {
             hide();
@@ -585,6 +611,7 @@ pub(crate) fn drag_files(hwnd: HWND, files: &[PathBuf]) -> bool {
         return false;
     }
     let Some(folder) = files.first().and_then(|file| file.parent()) else { return false };
+    crate::trace("drag-asked");
     let mut dropped = 0u32;
     unsafe {
         static OLE: std::sync::Once = std::sync::Once::new();
@@ -605,6 +632,7 @@ pub(crate) fn drag_files(hwnd: HWND, files: &[PathBuf]) -> bool {
         let mut data = null_mut();
         if SHCreateDataObject(folder, names.len() as u32, names.as_ptr(), null_mut(), &DATA_OBJECT, &mut data) == 0 && !data.is_null() {
             const COPY: u32 = 1;
+            crate::trace("drag-begins");
             SHDoDragDrop(hwnd, data, null_mut(), COPY, &mut dropped);
             // IUnknown::Release is the third entry of every COM object's table.
             let table = *data.cast::<*const unsafe extern "system" fn(Ptr) -> u32>();

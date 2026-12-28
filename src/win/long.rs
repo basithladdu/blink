@@ -1,5 +1,10 @@
 //! Long page: scrolls what is under the selection, a step at a time, and joins the pictures.
-//! It never guesses: when two pictures cannot be matched it stops and gives what it has.
+//! It never guesses: when two pictures cannot be matched it stops and gives what it has. The
+//! dots are taken as they are on the screen and kept in a PNG, which loses nothing. A page too
+//! long for the memory goes straight to a file, so its length does not matter.
+//!
+//! Waiting for late pictures, and giving a huge page as a file, were learned from OpenCapture
+//! (AGPL-3.0) and mrcoles' Full Page Screen Capture (MIT); none of their code is here.
 
 use super::*;
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
@@ -14,10 +19,18 @@ pub(super) enum End {
     Lost,
     /// Nothing moved at all.
     Still,
+    /// The file could not be written.
+    Disk,
 }
 
 /// The joined picture (none if it could not be taken), whether it reached the clipboard, and why it ended.
-pub(super) static DONE: Mutex<Option<(Option<RgbaImage>, bool, End)>> = Mutex::new(None);
+pub(super) static DONE: Mutex<Option<(Option<Joined>, bool, End)>> = Mutex::new(None);
+
+pub(super) enum Joined {
+    Picture(RgbaImage),
+    /// Too long to hold: the file, its first screen, and its size.
+    File(PathBuf, RgbaImage, (u32, u32)),
+}
 pub(super) static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// The screen area `r` as top-down BGRA.
@@ -61,8 +74,8 @@ enum Step {
     Lost,
 }
 
-/// How far the content moved between two pictures of the same place. `expect` is the last
-/// movement, used only to choose between equally good answers (a table of identical rows).
+/// How far the content moved between two pictures of the same place. `expect` is how far the
+/// wheel should have moved it, used only to choose between answers that are about as good.
 fn step(before: &[[u64; BANDS]], after: &[[u64; BANDS]], expect: usize) -> Step {
     let h = before.len();
     let equal = |y: &usize| before[*y] == after[*y];
@@ -80,24 +93,66 @@ fn step(before: &[[u64; BANDS]], after: &[[u64; BANDS]], expect: usize) -> Step 
     // Each band says how far it moved, and most bands win. A side menu may slide a little before it
     // sticks, and browsers round some lines up a pixel and others down, so a band need not match
     // everywhere; bands of pages that have nothing in common match nowhere.
-    let mut votes: Vec<(usize, f32)> = Vec::new();
+    //
+    // Pages repeat themselves (a table, a feed), so a band alone can fit in several places. All
+    // bands together decide between those, and then how far the wheel should have moved it.
+    let most = end.saturating_sub(top);
+    let mut total = vec![(0u32, 0u32); most];
+    let mut found: Vec<Vec<(f32, usize)>> = Vec::new();
     for &b in &moving {
-        let found: Vec<(f32, usize)> = (1..end.saturating_sub(top))
-            .filter_map(|d| {
-                let (mut seen, mut good) = (0u32, 0u32);
-                for y in top + 1..end - d {
-                    // Only rows with something in them say anything: blank ones match everywhere.
-                    if after[y][b] != after[y - 1][b] {
-                        seen += 1;
-                        good += u32::from(after[y][b] == before[y + d][b]);
-                    }
+        let mut fits = Vec::new();
+        for d in 1..most {
+            let (mut seen, mut good) = (0u32, 0u32);
+            for y in top + 1..end - d {
+                // Only rows with something in them say anything: blank ones match everywhere.
+                if after[y][b] != after[y - 1][b] {
+                    seen += 1;
+                    good += u32::from(after[y][b] == before[y + d][b]);
                 }
-                (seen >= 8).then(|| (good as f32 / seen as f32, d))
-            })
-            .collect();
-        let best = found.iter().map(|f| f.0).fold(0., f32::max);
+            }
+            total[d].0 += seen;
+            total[d].1 += good;
+            if seen >= 8 {
+                fits.push((good as f32 / seen as f32, d));
+            }
+        }
+        found.push(fits);
+    }
+    let likely = |d: usize| {
+        let near = if expect > 0 && d.abs_diff(expect) <= 3 { 0.05 } else { 0. };
+        total[d].1 as f32 / total[d].0.max(1) as f32 + near
+    };
+    // The wheel cannot have moved it further than this.
+    let reach = if expect > 0 { (expect * 21 / 20 + 3).min(most.saturating_sub(1)) } else { 0 };
+    let best = (1..=reach).filter(|&d| total[d].0 >= 12).max_by(|&a, &b| {
+        likely(a).total_cmp(&likely(b)).then(b.abs_diff(expect).cmp(&a.abs_diff(expect)))
+    });
+    let fits = |d: usize| total[d].1 as f32 / total[d].0.max(1) as f32;
+    // Unless the last picture was taken in the middle of a movement: then this one went further.
+    let best = best.map(|d| {
+        (reach + 1..(expect * 2 + 1).min(most))
+            .filter(|&far| total[far].0 >= 12 && total[far].0 * 2 >= total[d].0 && (fits(far) >= 0.9 && fits(far) > fits(d) + 0.1 || fits(far) > 0.995 && fits(d) < 0.98))
+            .max_by(|&a, &b| fits(a).total_cmp(&fits(b)))
+            .unwrap_or(d)
+    });
+    if unmoved < 0.8
+        && let Some(d) = best
+        && {
+            // Pictures that came in late do not match. Where the wheel says it should be, half is
+            // enough if nowhere else comes near.
+            let alone = || (1..=reach).filter(|other| other.abs_diff(d) > 3 && total[*other].0 >= 12).all(|other| fits(other) + 0.1 < fits(d));
+            fits(d) >= 0.75 || d.abs_diff(expect) <= 3 && fits(d) >= 0.45 && alone()
+        }
+    {
+        return Step::Moved(d, bottom);
+    }
+    let mut votes: Vec<(usize, f32)> = Vec::new();
+    for fits in &found {
+        let best = fits.iter().map(|f| f.0).fold(0., f32::max);
         if best >= 0.2
-            && let Some(vote) = found.iter().filter(|f| f.0 >= best - 0.01).min_by_key(|f| f.1.abs_diff(expect))
+            && let Some(vote) = fits.iter().filter(|f| f.0 >= best - 0.02).max_by(|a, b| {
+                likely(a.1).total_cmp(&likely(b.1)).then(b.1.abs_diff(expect).cmp(&a.1.abs_diff(expect)))
+            })
         {
             votes.push((vote.1, vote.0));
         }
@@ -110,13 +165,249 @@ fn step(before: &[[u64; BANDS]], after: &[[u64; BANDS]], expect: usize) -> Step 
         return Step::Same;
     }
     let against = votes.len() - backing(winner);
-    if backing(winner) >= 3 && backing(winner) > against { Step::Moved(winner, bottom) } else { Step::Lost }
+    // Where the whole picture fits better somewhere else, a few strips prove nothing.
+    let doubtful = best.is_some_and(|d| likely(d) > likely(winner) + 0.05);
+    if backing(winner) >= 3 && backing(winner) > against && !doubtful { Step::Moved(winner, bottom) } else { Step::Lost }
+}
+
+/// Whether the page has not moved, though some of it may look different now.
+fn in_place(before: &[[u64; BANDS]], after: &[[u64; BANDS]]) -> bool {
+    let marks = |y: usize, b: usize| before[y][b] != before[y - 1][b];
+    let (mut seen, mut good) = (0u32, 0u32);
+    for (y, b) in (1..before.len()).flat_map(|y| (0..BANDS).map(move |b| (y, b))).filter(|&(y, b)| marks(y, b)) {
+        seen += 1;
+        good += u32::from(before[y][b] == after[y][b]);
+    }
+    good * 2 >= seen
 }
 
 /// Adds the new rows of `next`. A bar stuck to the bottom moves down with the end.
 fn join(all: &mut Vec<u8>, next: &[u8], stride: usize, moved: usize, bottom: usize) {
     all.truncate(all.len() - bottom * stride);
     all.extend_from_slice(&next[next.len() - (bottom + moved) * stride..]);
+}
+
+/// How many columns at the left and the right stay put while the page moves: a menu beside it.
+/// They were in the picture before, so leaving them out of the next rows loses nothing.
+fn sides(before: &[u8], after: &[u8], width: usize, top: usize, bottom: usize, moved: usize) -> (usize, usize) {
+    let height = after.len() / (width * 4);
+    let (end, at) = (height - bottom, |pixels: &[u8], x: usize, y: usize| pixels[(y * width + x) * 4..][..3].try_into().unwrap_or([0u8; 3]));
+    let count = end.saturating_sub(top + moved);
+    if count < 40 {
+        return (0, 0);
+    }
+    // Some(true) stays put, Some(false) is one colour all the way, None moves with the page.
+    let kind = |x: usize| {
+        let (mut put, mut with, mut plain) = (0, 0, true);
+        for y in top..end - moved {
+            let now = at(after, x, y);
+            put += usize::from(now == at(before, x, y));
+            with += usize::from(now == at(before, x, y + moved));
+            plain &= now == at(after, x, top);
+        }
+        // A menu often marks the part being read, so a few rows may differ.
+        if plain { Some(false) } else if put * 100 >= count * 95 && with < put { Some(true) } else { None }
+    };
+    let run = |columns: &mut dyn Iterator<Item = usize>| {
+        let mut far = 0;
+        for (i, x) in columns.enumerate().take(width * 2 / 5) {
+            match kind(x) {
+                Some(true) => far = i + 1,
+                Some(false) => {}
+                None => break,
+            }
+        }
+        if far >= 24 { far } else { 0 }
+    };
+    (run(&mut (0..width)), run(&mut (0..width).rev()))
+}
+
+/// The width of the browser's scroll bar at the right, or none if there is none to be sure of.
+fn scroll_bar(pixels: &[u8], width: usize, scale: f32) -> usize {
+    let height = pixels.len() / (width * 4);
+    let usual = |x: usize| {
+        let mut seen: Vec<[u8; 3]> = (0..height).step_by(3).map(|y| pixels[(y * width + x) * 4..][..3].try_into().unwrap()).collect();
+        seen.sort_unstable();
+        let run = seen.chunk_by(|a, b| a == b).max_by_key(|run| run.len());
+        run.map(|run| run[0])
+    };
+    let track = usual(width - 2);
+    let most = (22. * scale) as usize;
+    // The thumb is most of the bar on a short page, so its colour may be the usual one there.
+    let wide = (2..most.min(width)).take_while(|&i| usual(width - i) == track).count() + 1;
+    if wide as f32 >= 13. * scale && wide as f32 <= 19. * scale { wide } else { 0 }
+}
+
+/// Everything joined so far. Past `HELD` the finished rows go to a file and only the end is kept.
+struct Roll {
+    rows: Vec<u8>,
+    width: usize,
+    view: usize,
+    first: RgbaImage,
+    /// The columns at the left and right that hold a menu already shown.
+    beside: (usize, usize),
+    file: Option<(crate::sheet::Sheet, PathBuf)>,
+}
+
+/// Small enough for a laptop with little memory, and to paste as a picture.
+const HELD: usize = 160 << 20;
+const HELD_ROWS: usize = 30_000;
+/// A page that never ends has to end somewhere: about 400 screens.
+const MOST_ROWS: usize = 400_000;
+
+impl Roll {
+    fn new(first: Vec<u8>, width: usize) -> Self {
+        Self { view: first.len() / (width * 4), first: picture(first.clone(), width), rows: first, width, beside: (0, 0), file: None }
+    }
+
+    fn height(&self) -> usize {
+        self.rows.len() / (self.width * 4) + self.file.as_ref().map_or(0, |file| file.0.height as usize)
+    }
+
+    fn add(&mut self, next: &[u8], moved: usize, bottom: usize, (left, right): (usize, usize)) -> std::io::Result<()> {
+        let stride = self.width * 4;
+        self.beside = (left, right);
+        let mut next = next.to_vec();
+        // A menu beside the page is shown once, where it was first; below it only its colour goes on.
+        // The window's rounded corners are left out of that.
+        let corner = (self.view / 50).clamp(1, 16);
+        let (last, fresh) = (self.view - bottom - 1 - corner, self.view - bottom - moved);
+        for y in (fresh..self.view - bottom).filter(|&y| y != last) {
+            for x in (0..left).chain(self.width - right..self.width) {
+                next.copy_within((last * self.width + x) * 4..(last * self.width + x + 1) * 4, (y * self.width + x) * 4);
+            }
+        }
+        join(&mut self.rows, &next, stride, moved, bottom);
+        // Pictures on the page often appear a moment late: take the lower part again as it is now.
+        let from = self.view * 12 / 100 * stride;
+        if let Some(at) = self.rows.len().checked_sub(next.len() - from) {
+            for (old, new) in self.rows[at..].chunks_exact_mut(stride).zip(next[from..].chunks_exact(stride)) {
+                old[left * 4..stride - right * 4].copy_from_slice(&new[left * 4..stride - right * 4]);
+            }
+            // The corner of the screen before this one.
+            let old = self.rows.len() / stride - bottom - moved;
+            for y in old - corner..old {
+                for x in (0..left.min(corner)).chain(self.width - right.min(corner)..self.width) {
+                    let from = (last * self.width + x) * 4;
+                    self.rows[(y * self.width + x) * 4..][..4].copy_from_slice(&next[from..from + 4]);
+                }
+            }
+        }
+        let most = if self.file.is_some() { 6 * self.view * stride } else { HELD.min(HELD_ROWS * stride) };
+        if self.rows.len() > most { self.spill(2 * self.view * stride) } else { Ok(()) }
+    }
+
+    /// Takes the last screen again: its pictures have come in since.
+    fn again(&mut self, now: &[u8]) {
+        let from = self.view * 12 / 100 * self.width * 4;
+        if let Some(at) = self.rows.len().checked_sub(now.len() - from) {
+            let (stride, (left, right)) = (self.width * 4, self.beside);
+            for (old, new) in self.rows[at..].chunks_exact_mut(stride).zip(now[from..].chunks_exact(stride)) {
+                old[left * 4..stride - right * 4].copy_from_slice(&new[left * 4..stride - right * 4]);
+            }
+        }
+    }
+
+    /// Writes all but the last `leave` bytes to the file.
+    fn spill(&mut self, leave: usize) -> std::io::Result<()> {
+        if self.file.is_none() {
+            let saved = settings::load();
+            let folder = if saved.keep { settings::gallery_folder() } else { crate::store::temp() };
+            std::fs::create_dir_all(&folder)?;
+            // Not a picture yet, so the gallery does not show half of one.
+            let path = crate::protocol::free_path_with_ext(&folder, &format!("{} whole page", stem(&saved)), "part");
+            self.file = Some((crate::sheet::Sheet::new(&path, self.width as u32)?, path));
+        }
+        let ready = self.rows.len().saturating_sub(leave);
+        self.file.as_mut().unwrap().0.add(&self.rows[..ready])?;
+        self.rows.drain(..ready);
+        self.rows.shrink_to(leave * 4);
+        Ok(())
+    }
+
+    fn finish(mut self) -> std::io::Result<Joined> {
+        if self.file.is_none() {
+            return Ok(Joined::Picture(picture(self.rows, self.width)));
+        }
+        self.spill(0)?;
+        let (sheet, part) = self.file.unwrap();
+        let size = (self.width as u32, sheet.height);
+        sheet.finish()?;
+        let path = crate::protocol::free_path_with_ext(part.parent().unwrap(), &part.file_stem().unwrap().to_string_lossy(), "png");
+        std::fs::rename(&part, &path)?;
+        Ok(Joined::File(path, self.first, size))
+    }
+}
+
+/// BGRA rows as a picture.
+fn picture(mut pixels: Vec<u8>, width: usize) -> RgbaImage {
+    for p in pixels.as_chunks_mut::<4>().0 {
+        *p = [p[2], p[1], p[0], 255];
+    }
+    let height = pixels.len() / 4 / width;
+    RgbaImage::from_raw(width as u32, height as u32, pixels).unwrap_or_default()
+}
+
+fn class_is(hwnd: HWND, name: &str) -> bool {
+    let mut class = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), 64) }.max(0) as usize;
+    String::from_utf16_lossy(&class[..length]) == name
+}
+
+/// Chrome, Edge, Brave and the like, or Firefox.
+pub(super) fn is_browser(hwnd: HWND) -> bool {
+    class_is(hwnd, "Chrome_WidgetWin_1") || class_is(hwnd, "MozillaWindowClass")
+}
+
+/// Where the web page is inside its browser, on the screen.
+pub(super) fn page_area(browser: HWND) -> Option<RECT> {
+    unsafe extern "system" fn look(hwnd: HWND, best: LPARAM) -> windows_sys::core::BOOL {
+        let best = unsafe { &mut *(best as *mut RECT) };
+        let mut r = RECT::default();
+        let area = |r: &RECT| i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+        if unsafe { IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &mut r) != 0 }
+            && class_is(hwnd, "Chrome_RenderWidgetHostHWND")
+            && area(&r) > area(best)
+        {
+            *best = r;
+        }
+        1
+    }
+    let mut r = RECT::default();
+    unsafe {
+        EnumChildWindows(browser, Some(look), &raw mut r as LPARAM);
+        if r.right <= r.left {
+            // Firefox draws everything in one window: its bars stay put, so they show once on top.
+            GetClientRect(browser, &mut r);
+            let mut corner = POINT::default();
+            ClientToScreen(browser, &mut corner);
+            r = RECT { left: corner.x, top: corner.y, right: corner.x + r.right, bottom: corner.y + r.bottom };
+        }
+    }
+    let info = monitor_info(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 })?;
+    // The taskbar can lie over a window that reaches below it; a full screen page has no taskbar.
+    let screen = if r.bottom >= info.rcMonitor.bottom && r.top <= info.rcMonitor.top { info.rcMonitor } else { info.rcWork };
+    let r = RECT { left: r.left.max(screen.left), top: r.top.max(screen.top), right: r.right.min(screen.right), bottom: r.bottom.min(screen.bottom) };
+    (r.right - r.left >= 120 && r.bottom - r.top >= 120).then_some(r)
+}
+
+/// Back to the first line, wherever the person was reading.
+fn to_top(r: RECT, middle: POINT, stop: &impl Fn() -> bool) {
+    let width = (r.right - r.left) as usize;
+    let Some(mut last) = settled(r).map(|now| rows(&now, width)) else { return };
+    let mut still = 0;
+    for _ in 0..600 {
+        for _ in 0..8 {
+            wheel(middle, -8);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let Some(now) = settled(r).map(|now| rows(&now, width)) else { return };
+        still = if step(&last, &now, 0) == Step::Same { still + 1 } else { 0 };
+        if still == 2 || stop() {
+            return;
+        }
+        last = now;
+    }
 }
 
 fn wheel(at: POINT, notches: i32) {
@@ -135,10 +426,13 @@ fn wheel(at: POINT, notches: i32) {
 /// The picture once it has stopped moving, or as it is after a second.
 fn settled(r: RECT) -> Option<Vec<u8>> {
     let mut last = grab(r)?;
-    for _ in 0..12 {
-        std::thread::sleep(std::time::Duration::from_millis(80));
+    let mut same = 0;
+    for _ in 0..24 {
+        std::thread::sleep(std::time::Duration::from_millis(45));
         let now = grab(r)?;
-        if now == last {
+        // Twice: a smooth scroll can hold still for a moment before it goes on.
+        same = if now == last { same + 1 } else { 0 };
+        if same == 2 {
             break;
         }
         last = now;
@@ -146,30 +440,58 @@ fn settled(r: RECT) -> Option<Vec<u8>> {
     Some(last)
 }
 
-fn scroll(r: RECT, rest: POINT, stop: impl Fn() -> bool) -> (Option<Vec<u8>>, End) {
-    let (width, height) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
-    let stride = width * 4;
-    // Enough for a very long page, small enough for a laptop with little memory.
-    let limit = (160 << 20).min(30_000 * stride);
+fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Option<Roll>, End) {
     let middle = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
-    let Some(mut all) = settled(r) else { return (None, End::Lost) };
-    let mut last_rows = rows(&all, width);
-    let mut expect = 0;
-    let mut notches = if height > 700 { 3 } else if height > 350 { 2 } else { 1 };
+    let scale = dip_at(middle, 1000) as f32 / 1000.;
+    if whole {
+        to_top(r, middle, &stop);
+        unsafe { SetCursorPos(rest.x, rest.y) };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        if let Some(now) = grab(r) {
+            let width = (r.right - r.left) as usize;
+            r.right -= scroll_bar(&now, width, scale) as i32;
+            // Edge draws a thin line around the page.
+            let line = |x: usize| now.chunks_exact(width * 4).filter(|row| row[x * 4..][..3] == now[(now.len() / width / 8 * width + x) * 4..][..3]).count() * 100 > now.len() / width / 4 * 90;
+            let half = now.len() / width / 8 * width * 4;
+            if line(0) && line(1) && now[half..][..3] != now[half + 4..][..3] && now[half + 4..][..3] != now[half + 8..][..3] {
+                r.left += 2;
+            }
+        }
+    }
+    let (width, height) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
+    let Some(first) = settled(r) else { return (None, End::Lost) };
+    let mut last_rows = rows(&first, width);
+    let mut last = first.clone();
+    let mut all = Roll::new(first, width);
+    let mut lost = 0;
+    // One click first, to learn how far a click goes here. Browsers go 100 for the usual 3 lines.
+    let mut lines = 3u32;
+    unsafe { SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &raw mut lines as *mut _, 0) };
+    let mut click = (100. * scale * lines.clamp(1, 30) as f32 / 3.) as usize;
+    let mut started = false;
+    let mut notches = 1;
+    let mut usual = (0, 0);
     let mut still = 0;
     loop {
         if stop() {
             return (Some(all), End::Stopped);
         }
-        if all.len() >= limit {
+        let expect = if usual.0 == notches { usual.1 } else { click * notches as usize };
+        if all.height() >= MOST_ROWS {
             return (Some(all), End::TooLong);
         }
-        wheel(middle, notches);
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        // One click of the wheel after another, as a hand does it: the page gets time to load.
+        for turn in 0..notches {
+            wheel(middle, 1);
+            std::thread::sleep(std::time::Duration::from_millis(30 + (all.height() as u64 / 7 + turn as u64 * 13) % 30));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
         // Off the page, so nothing on it lights up under the pointer.
         unsafe { SetCursorPos(rest.x, rest.y) };
         std::thread::sleep(std::time::Duration::from_millis(60));
+        crate::trace("long-turned");
         let Some(mut next) = settled(r) else { return (Some(all), End::Lost) };
+        crate::trace("long-settled");
         let mut next_rows = rows(&next, width);
         let mut change = step(&last_rows, &next_rows, expect);
         // A page still loading or fading something in: look again before giving up.
@@ -183,32 +505,59 @@ fn scroll(r: RECT, rest: POINT, stop: impl Fn() -> bool) -> (Option<Vec<u8>>, En
             next = again;
             change = step(&last_rows, &next_rows, expect);
         }
+        crate::trace(match change { Step::Same => "long-same", Step::Moved(..) => "long-moved", Step::Lost => "long-lost" });
         match change {
             Step::Same => {
                 // Some pages load more at the end: give them one more moment.
                 still += 1;
-                if still == 3 {
-                    return (Some(all), if expect == 0 { End::Still } else { End::Bottom });
+                if still == 5 {
+                    return (Some(all), if !started { End::Still } else { End::Bottom });
                 }
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 continue;
             }
             Step::Moved(moved, bottom) => {
-                join(&mut all, &next, stride, moved, bottom);
-                expect = moved;
-                still = 0;
-                if moved * 2 > height && notches > 1 {
-                    notches -= 1;
+                let top = last_rows.iter().zip(&next_rows).take_while(|(a, b)| a == b).count();
+                let beside = sides(&last, &next, width, top, bottom, moved);
+                if let Err(error) = all.add(&next, moved, bottom, beside) {
+                    eprintln!("{error}");
+                    return (Some(all), End::Disk);
                 }
+                // Never less than Windows says: too long a step would jump past a part of the page.
+                click = click.max(moved / notches as usize);
+                usual = (notches, moved);
+                started = true;
+                (still, lost) = (0, 0);
+                // About half a screen at a time: fast, with enough left over to match.
+                notches = (height * 55 / 100 / click.max(1)).clamp(1, 12) as i32;
             }
-            Step::Lost => return (Some(all), End::Lost),
+            Step::Lost => {
+                // Go back to what is known and try again in smaller steps.
+                lost += 1;
+                wheel(middle, -notches);
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                unsafe { SetCursorPos(rest.x, rest.y) };
+                let Some(back) = settled(r) else { return (Some(all), End::Lost) };
+                let back_rows = rows(&back, width);
+                notches = 1;
+                if lost < 5 && in_place(&last_rows, &back_rows) {
+                    // The same place, with pictures that have come in since.
+                    all.again(&back);
+                    last_rows = back_rows;
+                    last = back;
+                    continue;
+                }
+                return (Some(all), End::Lost);
+            }
         }
         last_rows = next_rows;
+        last = next;
     }
 }
 
 /// Starts on `r` (screen pixels) once the capture screen is gone; `LONG_DONE` reports back.
-pub(super) fn start(r: RECT) {
+/// With `whole` it begins at the top of the page.
+pub(super) fn start(r: RECT, whole: bool) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -246,18 +595,19 @@ pub(super) fn start(r: RECT) {
                 y: if r.bottom < screen.bottom { r.bottom } else { screen.bottom - 1 },
             };
             std::thread::sleep(std::time::Duration::from_millis(120));
-            let (joined, end) = scroll(r, rest, stop);
+            let (joined, end) = scroll(r, rest, whole, stop);
             SetCursorPos(start.x, start.y);
             UnregisterHotKey(null_mut(), 1);
-            let image = joined.and_then(|mut pixels| {
-                for p in pixels.as_chunks_mut::<4>().0 {
-                    *p = [p[2], p[1], p[0], 255];
-                }
-                let width = (r.right - r.left) as u32;
-                let height = pixels.len() as u32 / 4 / width;
-                RgbaImage::from_raw(width, height, pixels)
-            });
-            let copied = !notice.is_null() && end != End::Still && image.as_ref().is_some_and(|image| pixels::copy(notice, image));
+            let (image, end) = match joined.map(Roll::finish) {
+                Some(Ok(joined)) => (Some(joined), end),
+                Some(Err(_)) => (None, End::Disk),
+                None => (None, end),
+            };
+            let copied = !notice.is_null() && end != End::Still && match &image {
+                Some(Joined::Picture(image)) => pixels::copy(notice, image),
+                Some(Joined::File(path, ..)) => pixels::copy_files(notice, std::slice::from_ref(path)),
+                None => false,
+            };
             if !notice.is_null() {
                 DestroyWindow(notice);
             }
@@ -271,18 +621,32 @@ pub(super) fn start(r: RECT) {
 /// On the tray: shows what came of it.
 pub(super) fn finished() {
     let Some((image, copied, end)) = DONE.lock().unwrap().take() else { return };
-    let Some(image) = image else { return notify_error("Could not take the long page.") };
+    if end == End::Disk {
+        tell("Could not save the whole page. Check that the disk has space.");
+    }
+    let Some(image) = image else {
+        return if end == End::Disk { thumb::back() } else { notify_error("Could not take the long page.") };
+    };
     match end {
         End::Still => return notify_error("Nothing scrolled there. Pick Long page, then click the part that scrolls."),
         End::Lost => notify_error("The page changed while scrolling, so the picture stops there."),
         End::TooLong => notify_error("This page is very long, so the picture stops there."),
-        End::Bottom | End::Stopped => {}
+        End::Bottom | End::Stopped | End::Disk => {}
     }
     if !copied {
         notify_error("Could not copy the long page. It is in the gallery.");
     }
     crate::sound::play(crate::sound::Cue::Done);
-    after_shot(vec![image], Vec::new(), copied, unsafe { GetForegroundWindow() });
+    let front = unsafe { GetForegroundWindow() };
+    match image {
+        Joined::Picture(image) => after_shot(vec![image], Vec::new(), copied, front),
+        Joined::File(path, first, (w, h)) => {
+            if end == End::Bottom {
+                tell(&format!("Whole page, {w} x {h}. Paste or drag it. For pages to read: More, One PDF."));
+            }
+            thumb::after_made(vec![path], first, false, copied, front);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -331,6 +695,65 @@ mod tests {
         whole[(900 - footer) * W * 4..].fill(60);
         assert_eq!(all.len(), whole.len());
         assert!(all == whole);
+    }
+
+    #[test]
+    fn a_page_that_repeats_itself_is_not_joined_in_the_wrong_place() {
+        // The same card every 75 rows; only a small number in one corner tells them apart.
+        let page: Vec<u8> = (0..2000usize)
+            .flat_map(|y| (0..W).flat_map(move |x| {
+                let (card, line) = (y / 75, y % 75);
+                let v = if (10..22).contains(&line) && (40..60).contains(&x) { (card * 31 + line * 7 + x * card) % 251 }
+                    else if (30..60).contains(&line) { line * 4 } else { 255 } as u8;
+                [v, v, v, 255]
+            }))
+            .collect();
+        // Few marks and a short overlap, as on a page of big cards.
+        let cards: Vec<u8> = (0..4000usize)
+            .flat_map(|y| (0..W).flat_map(move |x| {
+                let (card, line) = (y / 100, y % 100);
+                let v = if (12..20).contains(&line) && (24..36).contains(&x) { (card * 31 + line * 7 + x * card) % 251 }
+                    else if (30..80).contains(&line) && x < 160 { 40 + card * 47 % 180 } else if line == 0 { 90 } else { 255 } as u8;
+                [v, v, v, 255]
+            }))
+            .collect();
+        for (moved, expect) in [(125, 125), (25, 125), (110, 125), (60, 125)] {
+            let (a, b) = (rows(&view(&cards, 350, 290, 23, 0), W), rows(&view(&cards, 350 + moved, 290, 23, 0), W));
+            let found = step(&a, &b, expect);
+            assert!(matches!(found, Step::Moved(d, _) if d == moved), "cards moved {moved}, expected {expect}: {found:?}");
+        }
+        for (moved, expect) in [(165, 165), (165, 90), (120, 165), (40, 165)] {
+            let (a, b) = (rows(&view(&page, 300, 300, 20, 0), W), rows(&view(&page, 300 + moved, 300, 20, 0), W));
+            let found = step(&a, &b, expect);
+            assert!(matches!(found, Step::Moved(d, _) if d == moved), "moved {moved}, expected {expect}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_side_menu_shows_once() {
+        let page = page(900);
+        let side = |mut v: Vec<u8>| {
+            for (y, row) in v.chunks_exact_mut(W * 4).enumerate() {
+                row[..60 * 4].fill(if y < 200 { (y * 11 % 251) as u8 } else { 255 });
+            }
+            v
+        };
+        let mut last = side(view(&page, 0, 300, 0, 0));
+        let mut all = Roll::new(last.clone(), W);
+        for from in [90, 180, 300] {
+            let next = side(view(&page, from, 300, 0, 0));
+            let Step::Moved(moved, bottom) = step(&rows(&last, W), &rows(&next, W), 90) else { panic!("lost at {from}") };
+            let beside = sides(&last, &next, W, 0, bottom, moved);
+            assert_eq!(beside, (60, 0));
+            all.add(&next, moved, bottom, beside).unwrap();
+            last = next;
+        }
+        let mut whole = page[..600 * W * 4].to_vec();
+        for (y, row) in whole.chunks_exact_mut(W * 4).enumerate() {
+            row[..60 * 4].fill(if y < 200 { (y * 11 % 251) as u8 } else { 255 });
+        }
+        assert_eq!(all.rows.len(), whole.len());
+        assert!(all.rows == whole);
     }
 
     #[test]

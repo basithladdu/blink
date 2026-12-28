@@ -186,10 +186,21 @@ thread_local! {
 /// Shows one of Blink's own messages at the top of the screen for a few seconds. False when it
 /// is not one of them.
 fn say(message: &str) -> bool {
+    show(3500, |scale| chrome::say(scale, message))
+}
+
+/// Shows any message the same way, a little longer as it can hold numbers to read.
+pub(super) fn tell(message: &str) {
+    if !show(7000, |scale| Some(chrome::tell(scale, &pixels::letters(message, 14. * scale)))) {
+        show_notification(message);
+    }
+}
+
+fn show(time: u32, art: impl FnOnce(f32) -> Option<chrome::Sprite>) -> bool {
     unsafe {
         let mut at = POINT::default();
         GetCursorPos(&mut at);
-        let Some(art) = chrome::say(dip_at(at, 1000) as f32 / 1000., message) else { return false };
+        let Some(art) = art(dip_at(at, 1000) as f32 / 1000.) else { return false };
         let Some(screen) = monitor_info(at).map(|info| info.rcMonitor) else { return false };
         unsay();
         let note = CreateWindowExW(
@@ -202,7 +213,7 @@ fn say(message: &str) -> bool {
         pixels::show_layered(note, (screen.left + screen.right - art.width as i32) / 2, screen.top + 24, &art);
         ShowWindow(note, SW_SHOWNOACTIVATE);
         SAID.set(note);
-        SetTimer(APP.with(|app| app.borrow().tray), SAY_TIMER, 3500, None);
+        SetTimer(APP.with(|app| app.borrow().tray), SAY_TIMER, time, None);
         true
     }
 }

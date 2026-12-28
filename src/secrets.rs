@@ -52,7 +52,16 @@ fn padded([l, t, r, b]: [f32; 4]) -> [f32; 4] {
 
 /// Reads one missed piece again, larger and alone. None when it still cannot be read as ordinary
 /// words, so it has to be covered.
-fn second_look(image: &RgbaImage, [l, t, r, b]: [f32; 4]) -> Option<Vec<Vec<Word>>> {
+fn second_look(image: &RgbaImage, area: [f32; 4]) -> Option<Vec<Vec<Word>>> {
+    let lines = read_alone(image, area)?;
+    let read = lines.iter().flatten().map(|word| word.area[2] - word.area[0]).sum::<f32>();
+    let digits = lines.iter().flatten().filter_map(|word| digits_of(&word.text)).sum::<usize>();
+    let ordinary = digits < 8 && lines.iter().flatten().all(|word| is_ordinary(&word.text));
+    (ordinary && read > (area[2] - area[0]) * 0.65).then_some(lines)
+}
+
+/// The words in one part of the picture, read larger and with space around them.
+pub fn read_alone(image: &RgbaImage, [l, t, r, b]: [f32; 4]) -> Option<Vec<Vec<Word>>> {
     const TIMES: u32 = 3;
     let (x, y) = ((l - 6.).max(0.) as u32, (t - 4.).max(0.) as u32);
     let (w, h) = ((r as u32 + 6).min(image.width()) - x, (b as u32 + 4).min(image.height()) - y);
@@ -62,15 +71,12 @@ fn second_look(image: &RgbaImage, [l, t, r, b]: [f32; 4]) -> Option<Vec<Vec<Word
     image::imageops::replace(&mut alone, &*image::imageops::crop_imm(image, x, y, w, h), 20, 20);
     let large = image::imageops::resize(&alone, (w + 40) * TIMES, (h + 40) * TIMES, image::imageops::FilterType::CatmullRom);
     let mut lines = crate::ocr::words(&large).ok()?;
-    let (mut read, k) = (0., TIMES as f32);
+    let k = TIMES as f32;
     for word in lines.iter_mut().flatten() {
         let [wl, wt, wr, wb] = word.area.map(|v| v / k - 20.);
         word.area = [wl + x as f32, wt + y as f32, wr + x as f32, wb + y as f32];
-        read += wr - wl;
     }
-    let digits = lines.iter().flatten().filter_map(|word| digits_of(&word.text)).sum::<usize>();
-    let ordinary = digits < 8 && lines.iter().flatten().all(|word| is_ordinary(&word.text));
-    (ordinary && read > (r - l) * 0.65).then_some(lines)
+    Some(lines)
 }
 
 /// A word a person would write, not a piece of a key.

@@ -4,6 +4,7 @@
 
 mod editor;
 mod long;
+mod more;
 mod overlay;
 mod pin;
 mod rec;
@@ -19,6 +20,7 @@ use editor::*;
 use overlay::*;
 use shortcut::*;
 pub(crate) use thumb::{drag_files, dragged};
+pub(crate) use more::{ask, give, make};
 pub(crate) use rec::{film_picture, is_film, play};
 use thumb::{after_shot, spare_folder};
 use tray::*;
@@ -81,6 +83,10 @@ const THUMB_BACK: u32 = WM_APP + 9;
 const REC_DONE: u32 = WM_APP + 10;
 /// The settings or welcome window saved a change.
 const SETTINGS_SAVED: u32 = WM_APP + 11;
+/// What the More menu was asked for is made.
+const MORE_DONE: u32 = WM_APP + 12;
+/// The title of the window in front when the last capture began.
+static TITLE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
 
 #[derive(Clone)]
@@ -363,15 +369,24 @@ fn save_in(folder: PathBuf, image: &RgbaImage, format: Format) -> Result<PathBuf
     Ok(path)
 }
 
+/// A window's title as part of a file name: without what Windows forbids there, and short.
+fn file_words(title: &str) -> String {
+    let clean: String = title.chars().map(|c| if c.is_control() || "\\/:*?\"<>|%".contains(c) { ' ' } else { c }).collect();
+    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    short.trim_end_matches([' ', '.']).to_owned()
+}
+
+#[test]
+fn window_titles_become_file_names() {
+    assert_eq!(file_words("Report: Q3/Q4 - \"Final\"?  | Excel"), "Report Q3 Q4 - Final Excel");
+    assert_eq!(file_words("Loading..."), "Loading");
+    assert!(file_words(&"long ".repeat(50)).chars().count() <= 60);
+}
+
 /// Writes `image` under a new name, without making it the last save the person made.
 fn write_in(folder: &std::path::Path, image: &RgbaImage, format: Format) -> Result<PathBuf, String> {
-    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
-    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
     let saved = settings::load();
-    let stem = format!(
-        "Blink_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
-        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
-    );
+    let stem = stem(&saved);
     crate::render::save_new(image, folder, &stem, format, saved.quality)
         .map_err(|error| {
             format!(
@@ -379,6 +394,23 @@ fn write_in(folder: &std::path::Path, image: &RgbaImage, format: Format) -> Resu
                 folder.display()
             )
         })
+}
+
+/// A new picture's name: the time, and the window's name if the person wants that.
+fn stem(saved: &settings::Settings) -> String {
+    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+    let mut stem = format!(
+        "Blink_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+    );
+    if saved.window_name {
+        let name = file_words(&TITLE.lock().unwrap());
+        if !name.is_empty() {
+            stem = format!("{stem} {name}");
+        }
+    }
+    stem
 }
 
 /// Saves `image` to the configured save folder without a dialog, alerting `hwnd` on failure.
@@ -587,6 +619,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 SHOT_SAVED => {
                     thumb::saved();
+                    return 0;
+                }
+                MORE_DONE => {
+                    more::finished();
                     return 0;
                 }
                 THUMB_BACK => {

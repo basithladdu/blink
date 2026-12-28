@@ -150,10 +150,10 @@ static class Try {
                 var u = s[1].Split(new[] { ',' }, 3); var b = new StringBuilder(300);
                 GetWindowText(GetAncestor(WindowFromPoint(new Point(int.Parse(u[0]), int.Parse(u[1]))), 2), b, 300);
                 if (!b.ToString().Contains(u[2])) { Console.WriteLine("stopped: at " + u[0] + "," + u[1] + " is '" + b + "', not " + u[2]); return 1; }
-            } else if (s[0] == "pull") {     // a drag at the speed of a hand
+            } else if (s[0] == "pull") {     // a drag at the speed of a hand; a fifth number is the wait at each of the 30 steps
                 var n = Array.ConvertAll(s[1].Split(','), int.Parse);
                 SetCursorPos(n[0], n[1]); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80);
-                for (int k = 1; k <= 30; k++) { SetCursorPos(n[0] + (n[2] - n[0]) * k / 30, n[1] + (n[3] - n[1]) * k / 30); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(25); }
+                for (int k = 1; k <= 30; k++) { SetCursorPos(n[0] + (n[2] - n[0]) * k / 30, n[1] + (n[3] - n[1]) * k / 30); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(n.Length > 4 ? n[4] : 25); }
                 for (int k = 0; k < 6; k++) { mouse_event(1, k % 2 == 0 ? 1 : -1, 0, 0, UIntPtr.Zero); Thread.Sleep(50); }
                 mouse_event(4, 0, 0, 0, UIntPtr.Zero);
             } else if (s[0] == "in") {       // x,y,title: clicks there inside the widest window with that title; screenshots cannot show the recording bar

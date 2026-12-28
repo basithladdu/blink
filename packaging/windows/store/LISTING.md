@@ -7,9 +7,9 @@ Checked against Microsoft's Store policies and listing pages on 28 December 2026
 1. In Partner Center, create a new app (MSIX) and reserve the name **Blink**. If it is taken, reserve **Blink by WEDEVIT**. The Store wants a name nobody else has, without words like "best" or "free".
 2. Open Product identity and copy two lines: `Package/Identity/Name` and `Package/Identity/Publisher`.
 3. Make the final package with them, on a Windows machine with the Windows SDK:
-   `pack.ps1 -Exe Blink.exe -Version 0.4.0 -Out Blink-Store.msix -Name "..." -Publisher "CN=..." -Title "Blink"`
+   `pack.ps1 -Exe Blink.exe -Version 0.5.0 -Out Blink-Store.msix -Name "..." -Publisher "CN=..." -Title "Blink"`
 
-Upload it as it is. Microsoft signs it. The Store does not accept a version that starts with 0, so Blink 0.4.0 is 1.4.0.0 there.
+Upload it as it is. Microsoft signs it. The Store does not accept a version that starts with 0, so Blink 0.5.0 is 1.5.0.0 there.
 
 ## Pricing and availability
 
@@ -38,7 +38,8 @@ Press your shortcut and the screen freezes. Drag a box, or click a window. The m
 What you can take:
 • A part of the screen, a window, a freehand shape, one screen or all screens
 • The same area again, or a picture after three seconds
-• A long page that needs scrolling
+• A whole web page, scrolled for you
+• A long page in any app
 • Several screenshots in one go, then drag them all together
 • A recording of a part of the screen, a window or a full screen, as an MP4 video or a GIF, without sound
 
@@ -46,6 +47,10 @@ What you can do with it:
 • Draw arrows, boxes, circles, lines, steps and text, highlight, blur and crop
 • Cover emails, phone numbers, card numbers, passwords and secret keys with one click. Please check the picture before you share it, because it can miss some
 • Copy the words in a picture, or the link in a QR code
+• Make a picture fit a file limit, such as 50 KB, or an exact size
+• Put screenshots into one PDF, a Word file with numbered steps, or an Excel file
+• Copy a table from a picture into Excel, or add up its numbers. Blink marks a number it is not sure of with a ?
+• Write the date on a picture, or "Only for my bank loan" across an ID
 • Pin a screenshot on top of your other windows
 • Find every screenshot and recording again in the gallery
 

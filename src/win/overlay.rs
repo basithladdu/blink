@@ -41,6 +41,8 @@ pub(super) struct Overlay {
     mode: Tool,
     /// Each selection is added and the screen stays open, until Enter.
     several: bool,
+    /// The window in front is a web browser.
+    browser: bool,
     /// The line drawn with Freehand, and whether it is being drawn now.
     line: Vec<Point>,
     drawing: bool,
@@ -157,6 +159,7 @@ impl Overlay {
             tool_pressed: None,
             mode: Tool::Area,
             several: false,
+            browser: false,
             line: Vec::new(),
             drawing: false,
             saved: saved.into(),
@@ -166,12 +169,14 @@ impl Overlay {
 
     /// Puts the strip of tools at the top of the monitor the pointer is on.
     fn place_tools(&mut self, at: Point) {
+        // Only offered over a browser, so the strip stays short everywhere else.
         let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
-        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay]
+        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Page, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay]
             .into_iter()
             .filter(|tool| match tool {
                 Tool::All => screens > 1,
                 Tool::Again => self.sel.has_last(),
+                Tool::Page => self.browser,
                 _ => true,
             })
             .collect();
@@ -613,6 +618,9 @@ pub(super) fn capture(quick: settings::QuickActions) {
         unsafe { DwmFlush() };
     }
     let previous = unsafe { GetForegroundWindow() };
+    let mut title = [0u16; 256];
+    let length = unsafe { GetWindowTextW(previous, title.as_mut_ptr(), title.len() as i32) }.max(0) as usize;
+    *TITLE.lock().unwrap() = String::from_utf16_lossy(&title[..length]);
     let cursor = APP.with(|app| app.borrow().capture_settings.cursor);
     let capture_span = crate::debug::span("win.capture_desktop");
     let Some((desktop, original)) = pixels::capture(cursor) else {
@@ -652,6 +660,7 @@ pub(super) fn capture(quick: settings::QuickActions) {
         unsafe { GetCursorPos(&mut pointer) };
         let at = Point(pointer.x - desktop.left, pointer.y - desktop.top);
         overlay.sel.pointer_move((at.0, at.1), None);
+        overlay.browser = long::is_browser(previous);
         overlay.place_tools(at);
         overlay.sel.instant = quick.any();
         overlay.quick = quick;
@@ -949,7 +958,7 @@ fn long_page(hwnd: HWND) {
         if area.right - area.left < 60 || area.bottom - area.top < 60 {
             return notify_error("That is too small to scroll. Click the page itself.");
         }
-        long::start(area);
+        long::start(area, false);
     }
 }
 
@@ -987,6 +996,13 @@ fn use_tool(hwnd: HWND, tool: Tool) {
             }
         }
         Tool::Several => toggle_several(hwnd),
+        Tool::Page => {
+            let browser = close(hwnd, true);
+            match long::page_area(browser) {
+                Some(area) => long::start(area, true),
+                None => notify_error("That is too small to scroll. Click the page itself."),
+            }
+        }
         _ => {
             APP.with(|app| {
                 if let Some(overlay) = app.borrow_mut().overlay.as_mut() {

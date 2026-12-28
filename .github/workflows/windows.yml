@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version: { description: Version, required: true }
-      pictures: { description: Take the Store pictures instead, type: boolean, default: false }
+      pictures: { description: Take the Store pictures, or the film if the samples have a film script, type: boolean, default: false }
 permissions:
   contents: write # only this can read a draft release
 jobs:
@@ -21,7 +21,7 @@ jobs:
       - name: Store pictures
         if: inputs.pictures
         shell: pwsh
-        run: Expand-Archive files/samples.zip samples; tools/store-pictures.ps1 -Setup files/Blink-Setup.exe -Samples samples -Shots shots
+        run: Expand-Archive files/samples.zip samples; if (Test-Path samples/film.ps1) { samples/film.ps1 -Setup files/Blink-Setup.exe -Shots shots } else { tools/store-pictures.ps1 -Setup files/Blink-Setup.exe -Samples samples -Shots shots }
       - name: Install, use, uninstall
         if: ${{ !inputs.pictures }}
         env: { RECORD_AT: '676,40', RECORD_AT2: '676,40' } # the machine's screen is 1024 x 768

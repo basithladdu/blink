@@ -13,6 +13,8 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 - The menu near the clock starts Freehand, Full screen, Copy words and Record directly, and pins a copied picture.
 - Pinned pictures: hold Ctrl and scroll to see through one. Right-click for "Let clicks go through it", Copy and Close.
 - A cross on the capture screen closes it, on the row at the top and beside your selection. Before, only the Esc key did.
+- Delete is in the small window after a screenshot or a recording. It moves the picture on top to the Recycle Bin, takes it off the clipboard and leaves the rest of a pile alone.
+- The bars on the capture screen are yellow, like the website.
 - A new look: the yellow, the dark ink and the eyes from the website, in every window and on every bar.
 - Make a CSV file of a table in a screenshot.
 - Check for updates: Blink asks blink.wedevit.in for the newest version when you press it, or once a day if you switch that on. It never installs anything by itself.

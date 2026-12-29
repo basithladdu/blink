@@ -109,13 +109,19 @@ const TEXT: &str = "#fafafa";
 const SUBTLE: &str = "#bdb8cf";
 /// Letters on yellow.
 const INK: &str = "#1c1830";
-/// Keyboard focus: a neutral ring that reads on the panel and on the yellow primary button.
-const FOCUS_RING: &str = "#fafafa99";
-/// Button fills: hover and pressed, for the primary (yellow) and ghost buttons.
+/// Button fills on the dark panels: hover and pressed, yellow and plain.
+#[cfg(windows)]
 const PRIMARY_HOVER: &str = "#ffc94d";
+#[cfg(windows)]
 const PRIMARY_PRESSED: &str = "#e88f00";
+#[cfg(windows)]
 const GHOST_HOVER: &str = "#80808a26";
-const GHOST_PRESSED: &str = "#80808a40";
+/// The bars on the capture screen are yellow like the website, so there the button in use is ink.
+const YELLOW: &str = "#fbb518";
+const BRIGHT_HOVER: &str = "#1c183024";
+const BRIGHT_PRESSED: &str = "#1c183042";
+const INK_HOVER: &str = "#342d55";
+const INK_PRESSED: &str = "#0e0b1a";
 /// The bar's shadow margin, logical pixels: it floats over any screenshot, light or dark.
 const SHADOW: f32 = 12.;
 
@@ -259,11 +265,11 @@ fn bar_buttons(buttons: Buttons, hover: Option<usize>, focus: Option<usize>, pre
         let (label, icon) = (action.label_art().0, action.icon());
         let primary = i == 0;
         let fill = match (primary, pressed == Some(i), hover == Some(i)) {
-            (true, true, _) => PRIMARY_PRESSED,
-            (true, false, true) => PRIMARY_HOVER,
-            (true, false, false) => "url(#primary)",
-            (false, true, _) => GHOST_PRESSED,
-            (false, false, true) => GHOST_HOVER,
+            (true, true, _) => INK_PRESSED,
+            (true, false, true) => INK_HOVER,
+            (true, false, false) => INK,
+            (false, true, _) => BRIGHT_PRESSED,
+            (false, false, true) => BRIGHT_HOVER,
             (false, false, false) => "none",
         };
         body += &format!(
@@ -279,10 +285,10 @@ fn bar_buttons(buttons: Buttons, hover: Option<usize>, focus: Option<usize>, pre
             );
         }
         if focus == Some(i) {
-            body += &focus_ring(x, BAR_PAD, bw, BUTTON_H);
+            body += &focus_ring(x, BAR_PAD, bw, BUTTON_H, if primary { YELLOW } else { INK });
         }
         let icon_y = BAR_PAD + (BUTTON_H - BUTTON_ICON) / 2.;
-        let ink = if primary { INK } else { TEXT };
+        let ink = if primary { YELLOW } else { INK };
         if buttons == Buttons::IconOnly || label.is_empty() {
             body += &icon_svg(icon, x + (bw - BUTTON_ICON) / 2., icon_y, BUTTON_ICON, ink);
             continue;
@@ -316,15 +322,15 @@ pub(crate) fn bar_base(scale: f32, buttons: Buttons) -> Arc<Sprite> {
     };
     entry.get_or_init(|| {
         let (w, h) = bar_size(buttons);
-        Arc::new(sprite(&panel(w, h, 12., true, ""), w, h, scale, SHADOW))
+        Arc::new(sprite(&bright_panel(w, h, 12., true, ""), w, h, scale, SHADOW))
     }).clone()
 }
 
 /// The keyboard focus ring for a button at (x, y, w, h): 1.5 px, inset 1 px, concentric with
 /// the button's 8 px corners.
-fn focus_ring(x: f32, y: f32, w: f32, h: f32) -> String {
+fn focus_ring(x: f32, y: f32, w: f32, h: f32, color: &str) -> String {
     format!(
-        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="7" fill="none" stroke="{FOCUS_RING}" stroke-width="1.5"/>"#,
+        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="7" fill="none" stroke="{color}" stroke-width="1.5"/>"#,
         x + 1.,
         y + 1.,
         w - 2.,
@@ -445,10 +451,14 @@ impl Tool {
     }
 }
 
-/// The colour of the letters on a button filled with `fill`.
+/// The colour of the letters on a button filled with `fill`, in a panel whose letters are `plain`.
 #[cfg(windows)]
-fn letters_on(fill: Option<&str>) -> &'static str {
-    if matches!(fill, Some("url(#primary)" | PRIMARY_HOVER | PRIMARY_PRESSED)) { INK } else { TEXT }
+fn letters_on(fill: Option<&str>, plain: &'static str) -> &'static str {
+    match fill {
+        Some("url(#primary)" | PRIMARY_HOVER | PRIMARY_PRESSED) => INK,
+        Some(INK | INK_HOVER) => YELLOW,
+        _ => plain,
+    }
 }
 
 /// A row of text buttons in a panel: where each starts and how wide it is, logical pixels.
@@ -466,14 +476,14 @@ fn row_spans(labels: &[(&'static str, f32)], pad: f32) -> Vec<(f32, f32)> {
 }
 
 #[cfg(windows)]
-fn row_svg(labels: &[(&'static str, f32)], pad: f32, y: f32, lit: impl Fn(usize) -> Option<&'static str>) -> String {
+fn row_svg(labels: &[(&'static str, f32)], pad: f32, y: f32, plain: &'static str, lit: impl Fn(usize) -> Option<&'static str>) -> String {
     let mut body = String::new();
     for (i, ((path, _), (x, w))) in labels.iter().zip(row_spans(labels, pad)).enumerate() {
         let fill = lit(i);
         if let Some(fill) = fill {
             body += &format!(r#"<rect x="{x}" y="{y}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
         }
-        let ink = letters_on(fill);
+        let ink = letters_on(fill, plain);
         body += &format!(r#"<path transform="translate({} {})" fill="{ink}" d="{path}"/>"#, x + pad, y + BUTTON_H / 2. + 5.);
     }
     body
@@ -491,10 +501,10 @@ pub fn tools(scale: f32, tools: &[Tool], on: &[Tool], hot: Option<usize>) -> Arc
     }
     let labels: Vec<_> = tools.iter().map(|t| t.label()).collect();
     let (w, h) = tools_size(tools);
-    let body = row_svg(&labels, TOOL_PAD, BAR_PAD, |i| {
-        if on.contains(&tools[i]) { Some("url(#primary)") } else { (hot == Some(i)).then_some(GHOST_HOVER) }
+    let body = row_svg(&labels, TOOL_PAD, BAR_PAD, INK, |i| {
+        if on.contains(&tools[i]) { Some(INK) } else { (hot == Some(i)).then_some(BRIGHT_HOVER) }
     });
-    let art = Arc::new(sprite(&panel(w, h, 12., false, &body), w, h, scale, 0.));
+    let art = Arc::new(sprite(&bright_panel(w, h, 12., false, &body), w, h, scale, 0.));
     if drawn.len() > 24 {
         drawn.remove(0);
     }
@@ -540,6 +550,7 @@ pub enum ThumbPart {
     Play,
     Folder,
     Gallery,
+    Delete,
     More,
     Close,
 }
@@ -557,20 +568,20 @@ pub enum ThumbKind {
 }
 
 #[cfg(windows)]
-const THUMB_PARTS: [(ThumbPart, (&str, f32)); 7] = [
+const THUMB_PARTS: [(ThumbPart, (&str, f32)); 8] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Edit, EDIT), (ThumbPart::Save, SAVE),
-    (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY), (ThumbPart::More, MORE),
+    (ThumbPart::Pin, PIN), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE), (ThumbPart::More, MORE),
 ];
 /// The buttons after a recording.
 #[cfg(windows)]
-const FILM_PARTS: [(ThumbPart, (&str, f32)); 5] = [
+const FILM_PARTS: [(ThumbPart, (&str, f32)); 6] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, PLAY),
-    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE),
 ];
 #[cfg(windows)]
-const MADE_PARTS: [(ThumbPart, (&str, f32)); 6] = [
+const MADE_PARTS: [(ThumbPart, (&str, f32)); 7] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, OPEN),
-    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::More, MORE),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE), (ThumbPart::More, MORE),
 ];
 #[cfg(windows)]
 fn thumb_parts(kind: ThumbKind) -> &'static [(ThumbPart, (&'static str, f32))] {
@@ -579,7 +590,7 @@ fn thumb_parts(kind: ThumbKind) -> &'static [(ThumbPart, (&'static str, f32))] {
         ThumbKind::Film => &FILM_PARTS,
         ThumbKind::Made => &MADE_PARTS,
         // Nothing more to do to a document.
-        ThumbKind::Paper => &MADE_PARTS[..5],
+        ThumbKind::Paper => &MADE_PARTS[..6],
     }
 }
 /// Pictures drawn in a pile; the badge counts the rest.
@@ -646,7 +657,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, kind: ThumbK
     );
     let (tip, advance) = if count > 1 { THUMB_TIP_ALL } else { THUMB_TIP };
     body += &format!(r#"<path transform="translate({} 160) scale(0.9)" fill="{SUBTLE}" d="{tip}"/>"#, (w - advance * 0.9) / 2.);
-    body += &row_svg(&labels, THUMB_PAD, THUMB_ROW, |i| {
+    body += &row_svg(&labels, THUMB_PAD, THUMB_ROW, TEXT, |i| {
         let lit = hot == Some(parts[i].0);
         match (i, lit) {
             (0, true) => Some(PRIMARY_HOVER),
@@ -785,25 +796,25 @@ pub fn rec_bar(scale: f32, seconds: u64, look: RecLook, hot: Option<RecPart>) ->
     if look.recording {
         let time = format!("{}:{:02}", seconds / 60, seconds % 60);
         body += if look.paused {
-            r##"<path d="M14 15h3v10h-3zM19 15h3v10h-3z" fill="#bdb8cf"/>"##
+            r##"<path d="M14 15h3v10h-3zM19 15h3v10h-3z" fill="#1c1830"/>"##
         } else {
-            r##"<circle cx="18" cy="20" r="5" fill="#ff3b30"/>"##
+            r##"<circle cx="18" cy="20" r="5" fill="#d3170c"/>"##
         };
-        body += &number_paths(&time, 32., 24.5, 12., TEXT, &BADGE_GLYPHS);
+        body += &number_paths(&time, 32., 24.5, 12., INK, &BADGE_GLYPHS);
     }
     for (i, (label, (x, w))) in labels.iter().zip(&spans).enumerate() {
         let fill = match (i, hot == Some(parts[i])) {
-            (0, true) => Some(PRIMARY_HOVER),
-            (0, false) => Some("url(#primary)"),
-            (_, true) => Some(GHOST_HOVER),
+            (0, true) => Some(INK_HOVER),
+            (0, false) => Some(INK),
+            (_, true) => Some(BRIGHT_HOVER),
             _ => None,
         };
         if let Some(fill) = fill {
             body += &format!(r#"<rect x="{x}" y="{BAR_PAD}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
         }
-        body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., letters_on(fill), label.0);
+        body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., letters_on(fill, INK), label.0);
     }
-    sprite(&panel(width, height, 12., true, &body), width, height, scale, SHADOW)
+    sprite(&bright_panel(width, height, 12., true, &body), width, height, scale, SHADOW)
 }
 
 /// One side of the line around what is being recorded.
@@ -973,6 +984,13 @@ fn panel(w: f32, h: f32, radius: f32, shadow: bool, body: &str) -> String {
     )
 }
 
+/// The same panel in the website's yellow, for the bars on the capture screen.
+fn bright_panel(w: f32, h: f32, radius: f32, shadow: bool, body: &str) -> String {
+    panel(w, h, radius, shadow, body)
+        .replacen(r#"fill="url(#panel)""#, &format!(r#"fill="{YELLOW}""#), 1)
+        .replacen("#80808a33", "#1c183040", 1)
+}
+
 /// An icon from `assets/icons` as a nested SVG at (x, y), stroked in `color`.
 fn icon_svg(name: &str, x: f32, y: f32, size: f32, color: &str) -> String {
     let source = ICONS.iter().find(|(n, _)| *n == name).expect("known icon").1;
@@ -1071,7 +1089,7 @@ mod tests {
         let (w, h) = bar_size(Buttons::Labeled);
         for state in [(None, None, None), (Some(1), Some(0), None), (Some(2), None, Some(2))] {
             let composed = bar(2., Buttons::Labeled, state.0, state.1, state.2);
-            let one = sprite(&panel(w, h, 12., true, &bar_buttons(Buttons::Labeled, state.0, state.1, state.2)), w, h, 2., SHADOW);
+            let one = sprite(&bright_panel(w, h, 12., true, &bar_buttons(Buttons::Labeled, state.0, state.1, state.2)), w, h, 2., SHADOW);
             let worst = composed.rgba.iter().zip(&one.rgba).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
             assert!(worst <= 2, "differs by {worst}");
         }
@@ -1092,7 +1110,7 @@ mod tests {
                     (sprite.height * 2 / 5..sprite.height * 3 / 5).any(|py| {
                         let p = &sprite.rgba[((py * sprite.width + px) * 4) as usize..][..4];
                         let primary = action == Action::Copy;
-                        p[3] == 255 && if primary { p[0] < 90 } else { p[0] > 200 && p[1] > 200 }
+                        p[3] == 255 && if primary { p[0] > 200 } else { p[0] < 90 }
                     })
                 })
                 .collect();
@@ -1129,8 +1147,9 @@ mod tests {
         let (w, h) = bar_size(Buttons::Labeled);
         let margin = 2 * sprite.inset as u32;
         assert_eq!((sprite.width, sprite.height), ((w * 1.5).ceil() as u32 + margin, (h * 1.5).ceil() as u32 + margin));
-        // Text and icons put light pixels on the dark panel.
-        assert!(sprite.rgba.chunks_exact(4).any(|p| p[0] > 230 && p[3] == 255));
+        // The website's yellow, with ink on it.
+        assert!(sprite.rgba.chunks_exact(4).any(|p| p == [0xfb, 0xb5, 0x18, 255]));
+        assert!(sprite.rgba.chunks_exact(4).any(|p| p == [0x1c, 0x18, 0x30, 255]));
         if let Ok(dir) = std::env::var("CHROME_PNG") {
             let unpremultiply = |s: &Sprite| {
                 image::RgbaImage::from_fn(s.width, s.height, |x, y| {
@@ -1199,6 +1218,14 @@ mod tests {
                 }
             }
             assert_eq!(thumb_part(scale, ThumbKind::Paper, (w + 1, 12)), None);
+            // Every kind can be thrown away from its own row.
+            for kind in [ThumbKind::Shot, ThumbKind::Film, ThumbKind::Made, ThumbKind::Paper] {
+                let parts = thumb_parts(kind);
+                let at = parts.iter().position(|part| part.0 == ThumbPart::Delete).unwrap();
+                let (x, wide) = row_spans(&parts.iter().map(|part| part.1).collect::<Vec<_>>(), THUMB_PAD)[at];
+                let middle = (((x + wide / 2.) * scale) as i32, ((THUMB_ROW + BUTTON_H / 2.) * scale) as i32);
+                assert_eq!(thumb_part(scale, kind, middle), Some(ThumbPart::Delete));
+            }
         }
     }
 

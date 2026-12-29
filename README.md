@@ -19,7 +19,7 @@
 
 <br>
 
-<div align="center"><img src=".github/assets/strip.png" width="900" alt="The capture screen: a row of tools along the top, from Area to In 3 seconds"></div>
+<div align="center"><img src=".github/assets/strip.png" width="900" alt="The capture screen: a row of tools along the top, from Area to In 3 seconds, and a cross to close it"></div>
 
 ## Every kind of screenshot
 
@@ -37,7 +37,7 @@
 
 ## Let go. It is copied.
 
-<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit, Save, Pin and Gallery">
+<img align="right" src=".github/assets/thumb.png" width="340" alt="The small picture in the corner, with Paste, Paste path, Edit, Save, Pin, Gallery, Delete and More">
 
 A small picture waits in the corner:
 
@@ -45,6 +45,7 @@ A small picture waits in the corner:
 - **Drag it** into Claude, WhatsApp, an email or a folder.
 - **Take a few in a row** and they pile up, on top of your other windows. Drag the pile and they all go together.
 - **Pin** keeps the picture on top of your other windows. Drag to move it, scroll to resize it, hold Ctrl and scroll to see through it, press the cross to close it. Right-click it to let clicks go through to the window behind.
+- **Delete** moves the picture on top to the Recycle Bin.
 - **Paste path** for a code editor. In a terminal, <kbd>Ctrl</kbd> + <kbd>V</kbd> gives you the file path by itself.
 
 It never presses Send.
@@ -65,7 +66,7 @@ All of it happens on your PC. Only the checkable date uses the internet: it send
 
 ## Mark it up
 
-<div align="center"><img src=".github/assets/editor.png" width="820" alt="The editor, with an arrow and a hidden phone number on a picture"></div>
+<div align="center"><img src=".github/assets/editor.png" width="820" alt="The editor, with an arrow and a red box on a picture"></div>
 
 Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames and a colour picker. Then hold **Drag** and pull the finished picture into any app.
 

@@ -33,6 +33,17 @@ Get-ChildItem "$env:LOCALAPPDATA\Blink" -EA 0 | ForEach-Object { $_.Name; Get-Co
 
 & $try do key:91+16+83 need:Blink wait:400 key:65 wait:300 drag:200,200,500,380 wait:300 drag:560,200,800,420 wait:300 "shot:$Shots\5-two-boxes.png" key:13 wait:1200
 Check 'Win+Shift+S opened Blink, two pictures kept' (@(Get-ChildItem $pictures -EA 0).Count -eq 2)
+# Delete in the small window: the top picture of the pile goes to the Recycle Bin, and the others stay.
+& $try do key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2000 "shot:$Shots\5a-small.png"
+$three = @(Get-ChildItem $pictures -EA 0).Count; $newest = (Get-ChildItem $pictures -EA 0 | Sort-Object LastWriteTime)[-1].FullName
+& $try do hover:911,684 wait:300 click:911,684 wait:1500 "shot:$Shots\5a-deleted.png"
+Check 'Delete took away only the newest of three pictures' ($three -eq 3 -and @(Get-ChildItem $pictures -EA 0).Count -eq 2 -and -not (Test-Path $newest))
+$bin = (New-Object -ComObject Shell.Application).NameSpace(10).Items()
+Check 'the deleted picture is in the Recycle Bin' ([bool]($bin | Where-Object { $_.Name -like 'Blink_*' }))
+# A single picture: nothing is left to paste.
+& $try do click:986,518 wait:800 key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2000 "shot:$Shots\5a-one.png" click:911,684 wait:1500 "shot:$Shots\5a-none.png"
+$left = powershell -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::ContainsImage()"
+Check 'a deleted single picture is off the clipboard' (@(Get-ChildItem $pictures -EA 0).Count -eq 2 -and "$left".Trim() -eq 'False')
 & $try do key:44 need:Blink wait:300 key:27 wait:500
 Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 

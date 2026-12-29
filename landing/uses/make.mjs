@@ -3,6 +3,7 @@
 // Every name, number and amount in the pictures is invented. The files are what Blink really made.
 import fs from 'node:fs';import path from 'node:path';
 const from=process.argv[2],pub=path.join(import.meta.dirname,'../public'),out=pub+'/uses';
+if(!from||!fs.existsSync(path.join(from,'menu')))throw new Error('Name the folder with the source pictures first. Nothing was changed.');
 fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
 const SITE='https://blink.wedevit.in';
 const size=f=>{const n=fs.statSync(out+'/'+f).size;return n<1e6?Math.ceil(n/1000)+' KB':(n/1e6).toFixed(1)+' MB'};
@@ -159,7 +160,7 @@ const page=(url,title,about,h1,intro,back,main,extra='')=>`<!doctype html>
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${about}">
 <meta property="og:image" content="${SITE}/card.png">
-<meta name="theme-color" content="#ffb91d">
+<meta name="theme-color" content="#fbb518">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/uses.css">${extra}
@@ -199,7 +200,7 @@ fs.writeFileSync(pub+'/uses.html',page('/uses','What you can do with a screensho
 fs.writeFileSync(import.meta.dirname+'/guide.html',page('/uses','Blink guide','','What you can do with a screenshot in Blink',`<p>${U.length} short guides. All names, numbers and amounts are made up. The files are at blink.wedevit.in/uses.</p><p>Blink is built on enquadre, an open source app by Microck: github.com/Microck/enquadre</p>`,'blink.wedevit.in',U.map((u,i)=>`<section class="sheet"><h2>${i+1}. ${u.t}</h2>${guide(u,3)}</section>`).join('\n')).replace(/loading="lazy"/g,'').replace(' (scroll inside it)','').replace(foot,''));
 const map=fs.readFileSync(pub+'/sitemap.xml','utf8').replace(/<url><loc>[^<]*\/(uses|check)[^<]*<\/loc>.*?<\/url>/g,'');
 fs.writeFileSync(pub+'/sitemap.xml',map.replace('</urlset>',['/uses','/check',...U.map(u=>'/uses/'+u.s)].map(u=>`<url><loc>${SITE}${u}</loc><lastmod>2026-12-28</lastmod></url>`).join('')+'</urlset>'));
-fs.writeFileSync(pub+'/uses.css',`.uses-top{background:#ffb91d;padding:28px 22px 48px}
+fs.writeFileSync(pub+'/uses.css',`.uses-top{background:#fbb518;padding:28px 22px 48px}
 .uses-top>*{max-width:980px;margin-inline:auto}
 .uses-top h1{font-size:clamp(2.2rem,6vw,4rem);letter-spacing:-.03em;margin-block:20px 14px;text-wrap:balance}
 .uses-top p+p{margin-top:14px}
@@ -235,9 +236,9 @@ fs.writeFileSync(pub+'/uses.css',`.uses-top{background:#ffb91d;padding:28px 22px
 .list a{display:block;height:100%;padding:16px 18px;border:2px solid #1c1830;border-radius:12px;color:inherit;text-decoration:none}
 .list a:hover{background:#fff4d9}
 .list a>span:last-child{display:block;margin-top:6px;font-size:1rem;line-height:1.45}
-.fresh{display:inline-block;padding:0 8px;border-radius:6px;background:#ffb91d;font-size:.9rem;font-weight:700}
+.fresh{display:inline-block;padding:0 8px;border-radius:6px;background:#fbb518;font-size:.9rem;font-weight:700}
 .drop{border:3px dashed #1c1830;border-radius:16px;padding:44px 20px;text-align:center;background:#fff4d9;margin-top:24px}
-.drop.over{background:#ffb91d}
+.drop.over{background:#fbb518}
 .drop p+p{margin-top:16px}
 .off{position:absolute;opacity:0;width:1px;height:1px}
 .drop:has(.off:focus-visible) .btn{outline:3px solid #1c1830;outline-offset:3px}

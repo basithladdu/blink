@@ -476,6 +476,7 @@ fn act(part: ThumbPart) {
                 wait(hwnd);
             }
         }
+        ThumbPart::Delete if !files.is_empty() => delete(&files, kind),
         ThumbPart::Edit if !files.is_empty() => {
             hide();
             let images: Vec<_> = files.iter().filter_map(|file| image::open(file).ok()).map(|image| image.into_rgba8()).collect();
@@ -510,6 +511,50 @@ fn act(part: ThumbPart) {
         }
         _ => notify_error("Still writing the picture. Try again in a second."),
     }
+}
+
+/// Moves the picture on top of the pile to the Recycle Bin; the rest of the pile stays. Files made
+/// together go together. A deleted picture cannot be pasted by accident either.
+fn delete(files: &[PathBuf], kind: ThumbKind) {
+    let ours = still_ours();
+    let keep = if kind == ThumbKind::Shot { files.len() - 1 } else { 0 };
+    let (rest, gone) = files.split_at(keep);
+    let tray = APP.with(|app| app.borrow().tray);
+    // Out of the pile first: Windows can take another click while it moves the file.
+    if rest.is_empty() {
+        forget();
+    } else {
+        // Only the newest few are drawn, so the next one comes back into sight.
+        let next = rest.len().checked_sub(chrome::THUMB_PILE).and_then(|at| image::open(&rest[at]).ok());
+        APP.with(|app| {
+            if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                if let Some(part) = shot.parts.last_mut() {
+                    part.files.pop();
+                    part.count = part.files.len();
+                }
+                shot.parts.retain(|part| part.count > 0);
+                shot.smalls.pop();
+                if let Some(next) = next {
+                    shot.smalls.insert(0, chrome::thumb_picture(shot.scale, &next.into_rgba8()));
+                }
+            }
+        });
+        draw();
+    }
+    if ours {
+        if rest.is_empty() {
+            pixels::clear_clipboard(tray);
+        } else if copy_pictures(tray, rest) {
+            own_clipboard(false);
+            APP.with(|app| {
+                if let Some(shot) = app.borrow_mut().shot.as_mut() {
+                    shot.all = true;
+                }
+            });
+            give_path();
+        }
+    }
+    notify_error(if recycle(tray, gone) { "Moved to the Recycle Bin." } else { "Could not delete it." });
 }
 
 /// The paths as one piece of text, quoted when a terminal would otherwise split them.

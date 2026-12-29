@@ -65,6 +65,8 @@ pub fn generate(out: &Path) {
         "That is too small to scroll. Click the page itself.",
         "Could not copy the path. Try again.",
         "Could not open the picture.",
+        "Moved to the Recycle Bin.",
+        "Could not delete it.",
         "Could not open the editor.",
         "Still writing the picture. Try again in a second.",
         "Click where it should go, then press Ctrl + V. It is copied.",
@@ -85,7 +87,7 @@ pub fn generate(out: &Path) {
         ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin"),
         ("T_RECORD", "Record"), ("RECORD_HINT", "Click a window, or drag a box over what you want to record."),
         ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
-        ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("MORE", "More")] {
+        ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("DELETE", "Delete"), ("MORE", "More")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
         if !["COPY", "SAVE", "EDIT"].contains(&name) {

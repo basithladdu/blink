@@ -889,6 +889,16 @@ pub fn set_text_beside(owner: HWND, text: Option<&str>) -> bool {
     }
 }
 
+/// Leaves nothing on the clipboard.
+pub fn clear_clipboard(owner: HWND) {
+    unsafe {
+        if OpenClipboard(owner) != 0 {
+            EmptyClipboard();
+            CloseClipboard();
+        }
+    }
+}
+
 /// Puts `text` on the clipboard as Unicode text.
 pub fn copy_text(owner: HWND, text: &str) -> bool {
     if owner.is_null() {

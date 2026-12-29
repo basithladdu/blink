@@ -1,4 +1,4 @@
-.uses-top{background:#ffb91d;padding:28px 22px 48px}
+.uses-top{background:#fbb518;padding:28px 22px 48px}
 .uses-top>*{max-width:980px;margin-inline:auto}
 .uses-top h1{font-size:clamp(2.2rem,6vw,4rem);letter-spacing:-.03em;margin-block:20px 14px;text-wrap:balance}
 .uses-top p+p{margin-top:14px}
@@ -34,9 +34,9 @@
 .list a{display:block;height:100%;padding:16px 18px;border:2px solid #1c1830;border-radius:12px;color:inherit;text-decoration:none}
 .list a:hover{background:#fff4d9}
 .list a>span:last-child{display:block;margin-top:6px;font-size:1rem;line-height:1.45}
-.fresh{display:inline-block;padding:0 8px;border-radius:6px;background:#ffb91d;font-size:.9rem;font-weight:700}
+.fresh{display:inline-block;padding:0 8px;border-radius:6px;background:#fbb518;font-size:.9rem;font-weight:700}
 .drop{border:3px dashed #1c1830;border-radius:16px;padding:44px 20px;text-align:center;background:#fff4d9;margin-top:24px}
-.drop.over{background:#ffb91d}
+.drop.over{background:#fbb518}
 .drop p+p{margin-top:16px}
 .off{position:absolute;opacity:0;width:1px;height:1px}
 .drop:has(.off:focus-visible) .btn{outline:3px solid #1c1830;outline-offset:3px}
@@ -55,4 +55,4 @@
 .uses h3{font-size:1.2rem;margin:18px 0 6px}
 @media (max-width:700px){.two,.list{grid-template-columns:1fr}}
 @page{size:A4;margin:12mm}
-@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.uses-top{padding:20px}.uses{padding:0;font-size:13px}.sheet{break-before:page;padding-top:0!important}.sheet .two{margin:10px 0 8px}.pic img{max-height:225px;width:auto;max-width:100%;margin:0 auto}.wide .pic img{max-height:135px}.wide .pair .pic img{max-height:120px}.pic.tall{height:225px;overflow:hidden}.pic.tall img{max-height:none;width:100%}.steps li{padding:3px 0;break-inside:avoid}.shot{margin-top:5px}.shot img{max-height:175px;width:auto;margin:0}.steps li:nth-child(2) .shot img{max-height:100px}.uses .copied pre{font-size:9px}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.uses-top{padding:20px}.uses{padding:0;font-size:13px}.guide-page{break-before:page;padding-top:0!important}.guide-page .two{margin:10px 0 8px}.pic img{max-height:225px;width:auto;max-width:100%;margin:0 auto}.wide .pic img{max-height:135px}.wide .pair .pic img{max-height:120px}.pic.tall{height:225px;overflow:hidden}.pic.tall img{max-height:none;width:100%}.steps li{padding:3px 0;break-inside:avoid}.shot{margin-top:5px}.shot img{max-height:175px;width:auto;margin:0}.steps li:nth-child(2) .shot img{max-height:100px}.uses .copied pre{font-size:9px}}

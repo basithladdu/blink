@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id);
   const stage = $('stage'), cv = $('c'), ctx = cv.getContext('2d');
   const size = $('size'), say = $('say'), freezeBtn = $('freeze'), done = $('done');
-  const INK = '#1c1830', SUN = '#ffb91d', LID = '#e88f00';
+  const INK = '#1c1830', SUN = '#fbb518', LID = '#e88f00';
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const DUR = 420;                       // how long one blink lasts, ms
   let W = 0, H = 0, D = 1, frozen = false, shut = 0, box = null, from = null;

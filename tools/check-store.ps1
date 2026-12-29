@@ -36,12 +36,12 @@ Check 'Win+Shift+S is left to Windows until switched on' ($LASTEXITCODE -ne 0)
 & $try do key:27 wait:800
 Show 'Blink' 292 230
 # The first switch of the welcome window, on a 1024 x 768 screen.
-& $try do "under:692,344,Blink" click:692,344 wait:800 "shot:$Shots\store-2-switched-on.png" key:91+16+83 need:Blink wait:300 key:27 wait:800
+& $try do "under:692,424,Blink" click:692,424 wait:800 "shot:$Shots\store-2-switched-on.png" key:91+16+83 need:Blink wait:300 key:27 wait:800
 Check 'Win+Shift+S opens Blink once switched on' ($LASTEXITCODE -eq 0)
-& $try do "under:692,424,Blink" click:692,424 wait:2500 "shot:$Shots\store-2b-login-on.png"
+& $try do "under:692,504,Blink" click:692,504 wait:2500 "shot:$Shots\store-2b-login-on.png"
 $task = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($package.PackageFamilyName)\Blink"
 Check 'Start at login is on in Windows' ((Get-ItemProperty $task -EA 0).State -eq 2)
-& $try do "under:692,424,Blink" click:692,424 wait:1500 "front:Blink" key:13 wait:2500
+& $try do "under:692,504,Blink" click:692,504 wait:1500 "front:Blink" key:13 wait:2500
 Check 'Start at login is off again in Windows' ((Get-ItemProperty $task -EA 0).State -ne 2)
 $pictures = "$env:USERPROFILE\Pictures\Blink"
 $before = @(Get-ChildItem $pictures -EA 0).Count

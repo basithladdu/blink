@@ -24,8 +24,8 @@ Blink is a fork of [enquadre](https://github.com/Microck/enquadre) by Microck, a
 | `BENCHMARKS.md` | Our own speed test, and how to run it |
 | `website/`, `bench/` | From enquadre: its docs site and its speed records |
 
-## What works in 0.6.0
-Area, window, freehand, full screen, same area again, several at once, a timer, long pages and whole web pages. Copy words and QR codes. A pile of screenshots you can drag out together, a gallery grouped by time, pin, an editor, hiding private details, and recording as MP4 (with sound if switched on) or GIF. 16 of the 25 uses in `docs/USES.md` are built, and seven more were added in 0.6.0. See `CHANGELOG.md`.
+## What works in 0.7.0
+Area, window, freehand, full screen, same area again, several at once, a timer, long pages and whole web pages. Copy words and QR codes. A pile of screenshots you can drag out together, a gallery grouped by time, pin, an editor, hiding private details, and recording as MP4 (with sound if switched on) or GIF. 16 of the 25 uses in `docs/USES.md` are built, and seven more were added in 0.7.0. See `CHANGELOG.md`.
 
 ## What is not done
 - Nine of the 25 uses: a GIF small enough to attach, the right size in Outlook, old screenshots that clear themselves, search by the words in a picture, pictures not kept after one chat, a picture at each slide change, finding a word on the screen, a picture at every click, and a wide sheet in one picture.
@@ -37,7 +37,7 @@ Area, window, freehand, full screen, same area again, several at once, a timer, 
 ```sh
 cargo test --locked
 cargo build --profile dist-windows --locked
-makensis -DVERSION=0.6.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON=<blink.ico> -DSIDE=<setup.bmp> -DOUTPUT=<Blink-Setup.exe> packaging/windows/installer.nsi
+makensis -DVERSION=0.7.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON=<blink.ico> -DSIDE=<setup.bmp> -DOUTPUT=<Blink-Setup.exe> packaging/windows/installer.nsi
 ```
 `.github/workflows/windows.yml` installs Blink on a clean Windows machine, uses it, and removes it again. The icon and the picture for the installer are in `assets/logo/`, and every path must be a full one.
 

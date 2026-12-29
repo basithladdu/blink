@@ -6,7 +6,7 @@
 
 <kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> &nbsp;opens Blink instead of the Snipping Tool.
 
-**Free** &nbsp;·&nbsp; **No account** &nbsp;·&nbsp; **2.4 MB** &nbsp;·&nbsp; Windows 10 and 11, 64-bit
+**Free** &nbsp;·&nbsp; **No account** &nbsp;·&nbsp; **2.6 MB** &nbsp;·&nbsp; Windows 10 and 11, 64-bit
 
 <a href="https://blink.wedevit.in/#get"><img src=".github/assets/download.svg" width="300" alt="Download Blink"></a>
 

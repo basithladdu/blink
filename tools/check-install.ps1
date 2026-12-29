@@ -83,10 +83,12 @@ $cut = @(Get-ChildItem $pictures -Filter *.mp4 | Where-Object { $_.FullName -ne 
 $after = if ($cut.Count) { Long $cut[0] } else { 0 }; "video: $before s, cut to $after s"
 Check 'a video was cut to half and the whole one stayed' ($cut.Count -eq 1 -and (Test-Path $film[0].FullName) -and [Math]::Abs($after - $before / 2) -lt 0.3)
 Remove-Item "$pictures\*.mp4" -EA 0
-# This PC has no camera: Blink says so, and still records.
+# This PC has no camera: Blink says so, and still records. Only while the bar has a Camera button.
+if (Select-String -Quiet "$PSScriptRoot\..\src\chrome.rs" -Pattern 'CAMERA_READY: bool = true') {
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT2 wait:400 drag:200,200,700,500 wait:900 "in:655,32,Blink recording" wait:2500 "shot:$Shots\5m-camera.png" "in:60,32,Blink recording" wait:5700 key:91+16+83 wait:4000
 Check 'a video was recorded after there was no camera' (@(Get-ChildItem $pictures -Filter *.mp4 -EA 0).Count -eq 1)
 Remove-Item "$pictures\*.mp4" -EA 0
+}
 
 # A window of our own to look at: slides that change by themselves, a wide sheet, or a button.
 $scene = @'

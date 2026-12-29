@@ -250,3 +250,27 @@ fn the_camera_picture_is_sharp_enough_and_no_bigger() {
     assert_eq!(best_size([(160, 120), (320, 240)].into_iter()), Some((320, 240)));
     assert_eq!(best_size([].into_iter()), None);
 }
+
+/// Switches the real camera on for a moment and says only what it sends; no picture is kept. Run by
+/// hand with BLINK_CAMERA_TEST, as its light goes on.
+#[test]
+fn the_real_camera_gives_pictures() {
+    if std::env::var_os("BLINK_CAMERA_TEST").is_none() {
+        return;
+    }
+    let begun = std::time::Instant::now();
+    let camera = Pictures::camera().unwrap();
+    println!("camera {:?} opened in {:?}", camera.size, begun.elapsed());
+    let begun = std::time::Instant::now();
+    let mut last = Vec::new();
+    for _ in 0..60 {
+        last = camera.next().unwrap().0;
+    }
+    let area = (camera.size.0 & !1) as usize * (camera.size.1 & !1) as usize;
+    let light = last[..area].iter().map(|&v| u64::from(v)).sum::<u64>() / area as u64;
+    println!("60 pictures in {:?}, brightness {light}", begun.elapsed());
+    let begun = std::time::Instant::now();
+    chrome::camera_circle(300, Some(&rec::square(&last, camera.size, 300)));
+    println!("one circle in {:?}", begun.elapsed());
+    assert!(light > 0 && last.len() == area * 3 / 2);
+}

@@ -762,6 +762,10 @@ pub enum RecPart {
     Camera,
 }
 
+/// The Camera button. Off until it was tried with a real camera; then this is all to change.
+#[cfg(windows)]
+const CAMERA_READY: bool = false;
+
 /// What the recording bar shows besides the time.
 #[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -789,6 +793,12 @@ fn rec_row(RecLook { recording, paused, sound, mic, camera, .. }: RecLook) -> (&
         } else {
             (&[RecPart::Stop, RecPart::Pause], vec![REC_STOP, REC_PAUSE], REC_CLOCK)
         }
+    } else if !CAMERA_READY {
+        (
+            &[RecPart::Video, RecPart::Gif, RecPart::Slides, RecPart::Clicks, RecPart::Sound, RecPart::Mic, RecPart::Cancel],
+            vec![REC_VIDEO, REC_GIF, REC_SLIDES, REC_CLICKS, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, REC_CANCEL],
+            0.,
+        )
     } else {
         (
             &[RecPart::Video, RecPart::Gif, RecPart::Slides, RecPart::Clicks, RecPart::Sound, RecPart::Mic, RecPart::Camera, RecPart::Cancel],
@@ -977,7 +987,8 @@ pub fn trim(scale: f32, picture: Option<&image::RgbaImage>, long: u32, ends: (u3
         }
         body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, TRIM_ROW + BUTTON_H / 2. + 5., letters_on(fill, TEXT), label.0);
     }
-    let mut out = sprite(&panel(w, h, 12., true, &body), w, h, scale, SHADOW);
+    // No shadow: blurring one this big takes longer than a hand takes to drag an end.
+    let mut out = sprite(&panel(w, h, 12., false, &body), w, h, scale, SHADOW);
     if let Some(picture) = picture {
         let look = Sprite { width: picture.width(), height: picture.height(), rgba: picture.as_raw().clone(), inset: 0 };
         let middle = |from: f32, size: f32, own: u32| out.inset + ((from + size / 2.) * scale) as i32 - own as i32 / 2;
@@ -1247,6 +1258,11 @@ mod tests {
         let picture = image::RgbaImage::from_fn(800, 450, |x, y| image::Rgba([(x / 4) as u8, (y / 2) as u8, 120, 255]));
         for scale in [1., 1.5, 2.] {
             let fitted = fit_in(&picture, trim_picture(scale));
+            for _ in 0..3 {
+                let begun = std::time::Instant::now();
+                trim(scale, Some(&fitted), 9000, (2000, 6500), true, None);
+                println!("cut drawn at {scale} in {:?}", begun.elapsed());
+            }
             for ends in [(0, 9000), (2000, 6500), (8800, 9000)] {
                 let art = trim(scale, Some(&fitted), 9000, ends, true, Some(TrimPart::Keep));
                 if let Ok(dir) = std::env::var("BLINK_ART_OUT") {

@@ -84,7 +84,7 @@ Press <kbd>7</kbd> in the editor, then **Hide private details**. Blink covers em
 
 <div align="center"><img src=".github/assets/gallery.png" width="820" alt="The gallery, with a row of screenshots and Copy, Edit, Show in folder and Delete"></div>
 
-Every screenshot is kept in a gallery on your PC, under **Just now**, **Last hour**, **Earlier today**, **Yesterday** or **Older**. Click a heading to pick everything under it. Pick one or many, then copy, edit, find or delete them, or drag them into another app. You can drop your own pictures in too.
+Every screenshot is kept in a gallery on your PC, under **Just now**, **Last hour**, **Earlier today**, **Yesterday** or **Older**. Click a heading to pick everything under it. Pick one or many, then copy, edit, find or delete them, or drag them into another app. You can drop your own pictures in too. Looking for an old one? Type a word that was in it, and Blink finds the screenshot that has it. The words are read on your PC.
 
 To open it, press <kbd>⊞ Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, then <kbd>G</kbd>. You can also press **Gallery** on the small picture in the corner, or right-click Blink near the clock and press **Gallery**.
 

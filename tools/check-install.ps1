@@ -51,8 +51,23 @@ Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 & $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5b-tools.png" key:27 wait:500
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:200,200,700,500 wait:900 "in:160,32,Blink recording" wait:1500 "shot:$Shots\5c-count.png" wait:3300 hover:500,350 wait:1000 "in:110,32,Blink recording" wait:3000 "shot:$Shots\5c-recorded.png"
 Check 'a GIF was recorded' (@(Get-ChildItem $pictures -Filter *.gif -EA 0).Count -eq 1)
-# More on a GIF: how small it must be. This one is small already, and Blink says so.
-& $try do click:978,684 wait:900 "shot:$Shots\5g-menu.png" key:40 key:13 wait:1500 "shot:$Shots\5g-small.png"
+Remove-Item "$pictures\*.gif" -EA 0
+# A busy GIF, over a window full of noise, made small enough with More.
+$noise = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'noise'; TopMost = $true; FormBorderStyle = 'None'; StartPosition = 'Manual'; Bounds = (New-Object Drawing.Rectangle 200, 200, 500, 300) }
+$r = New-Object Random; $looks = 1..6 | ForEach-Object { $b = New-Object Drawing.Bitmap 500, 300; $d = $b.LockBits((New-Object Drawing.Rectangle 0, 0, 500, 300), 'WriteOnly', 'Format32bppRgb'); $n = New-Object byte[] 600000; $r.NextBytes($n); [Runtime.InteropServices.Marshal]::Copy($n, 0, $d.Scan0, 600000); $b.UnlockBits($d); $b }
+$script:i = 0; $p = New-Object Windows.Forms.PictureBox -Property @{ Dock = 'Fill'; Image = $looks[0] }; $f.Controls.Add($p)
+$t = New-Object Windows.Forms.Timer -Property @{ Interval = 100 }; $t.Add_Tick({ $script:i++; $p.Image = $looks[$script:i % 6] }); $t.Start()
+[Windows.Forms.Application]::Run($f)
+'@
+$noise | Set-Content "$env:TEMP\noise.ps1"; $busy = Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-File', "$env:TEMP\noise.ps1" -PassThru; Start-Sleep 5
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:210,210,690,490 wait:900 "in:160,32,Blink recording" wait:7500 hover:500,350 wait:500 "in:110,32,Blink recording" wait:6000 "shot:$Shots\5g-busy.png"
+Stop-Process $busy -Force -EA 0
+& $try do click:942,684 wait:900 "shot:$Shots\5g-menu.png" key:40 wait:200 key:13 wait:12000 "shot:$Shots\5g-small.png"
+Get-ChildItem $pictures -Filter *.gif | ForEach-Object { "gif: $($_.Name) $($_.Length)" }
+$fits = @(Get-ChildItem $pictures -Filter '*under 2 MB.gif')
+Check 'a GIF over 2 MB was made to fit under 2 MB' ($fits.Count -eq 1 -and $fits[0].Length -lt 2000000 -and [bool](Get-ChildItem $pictures -Filter *.gif | Where-Object { $_.Length -gt 2000000 }))
 Remove-Item "$pictures\*.gif" -EA 0
 # Again, as a video, stopped with the same keys that open Blink.
 & $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5d-tools.png" key:27 wait:500

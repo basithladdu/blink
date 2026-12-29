@@ -4,6 +4,10 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.10.0, 29 December 2026
+
+- Cut a recording shorter: after recording a video, press Cut and drag the two yellow ends. For a GIF, press More, then "Cut it shorter...". The part in between becomes a new file, with its sound, and the whole recording stays in the gallery.
+
 ### 0.9.0, 29 December 2026
 
 - A picture of every slide: press Record, then "Every slide". Blink takes one picture each time a new slide stops moving.

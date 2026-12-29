@@ -24,11 +24,11 @@ Blink is a fork of [enquadre](https://github.com/Microck/enquadre) by Microck, a
 | `BENCHMARKS.md` | Our own speed test, and how to run it |
 | `website/`, `bench/` | From enquadre: its docs site and its speed records |
 
-## What works in 0.9.0
+## What works in 0.10.0
 Area, window, freehand, full screen, same area again, several at once, a timer, long pages and whole web pages. Copy words and QR codes. A pile of screenshots you can drag out together, a gallery grouped by time, pin, an editor, hiding private details, and recording as MP4 (with sound if switched on) or GIF. All 25 uses in `docs/USES.md` are built, and seven more were added in 0.7.1. The size in Outlook and the wide sheet were not tried in Outlook and Excel themselves. See `CHANGELOG.md`.
 
 ## What is not done
-- A webcam circle and trimming in recordings.
+- The camera circle in recordings is written (`src/win/cam.rs`), but it was never tried with a real camera. `CAMERA_READY` in `src/chrome.rs` hides its button until then.
 - The app is not signed yet, so Windows may show a warning at install.
 - Not tested: dragging into the WhatsApp and Outlook apps, and pasting a copied table into Excel itself.
 - Hide private details can miss something, so check the picture before you share it.
@@ -37,7 +37,7 @@ Area, window, freehand, full screen, same area again, several at once, a timer, 
 ```sh
 cargo test --locked
 cargo build --profile dist-windows --locked
-makensis -DVERSION=0.9.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON=<blink.ico> -DSIDE=<setup.bmp> -DOUTPUT=<Blink-Setup.exe> packaging/windows/installer.nsi
+makensis -DVERSION=0.10.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON=<blink.ico> -DSIDE=<setup.bmp> -DOUTPUT=<Blink-Setup.exe> packaging/windows/installer.nsi
 ```
 `.github/workflows/windows.yml` installs Blink on a clean Windows machine, uses it, and removes it again. The icon and the picture for the installer are in `assets/logo/`, and every path must be a full one.
 

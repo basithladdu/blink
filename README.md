@@ -74,6 +74,8 @@ Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames 
 
 Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, pick **Record**, then click a window or drag a box. Choose **Record video** (MP4) or **Record GIF**. Blink counts 3, 2, 1 and begins. **Pause** stops it for a while, and that time is not in the video. Press **Stop**, or the same keys again, and the file is ready to paste or drag into a chat. It is also in the gallery. To record what the PC plays, or your voice, press **Sound** or **Mic** on the bar first. Both are off until you switch them on. A GIF never has sound. A GIF stops by itself after two minutes.
 
+Too long at the start or the end? Press **Cut** after recording, drag the two yellow ends, and press **Keep this part**. For a GIF, it is under **More**. The whole recording stays in the gallery.
+
 On the same bar, **Every slide** takes one picture each time a new slide stops moving, and **Every click** takes one at each click, with a red ring where you clicked. Press **Stop**, and they are all together in the corner. **More** turns them into one PDF, or a Word guide with numbered steps.
 
 ### Find a word on the screen

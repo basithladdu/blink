@@ -1060,6 +1060,15 @@ pub fn copy_text_from_worker(text: &str) -> bool {
 /// `(x, y)` on screen. Layered windows are composited by Windows with per-pixel alpha, so the
 /// sprite's rounded corners and shadow blend with whatever is beneath.
 pub fn show_layered(hwnd: HWND, x: i32, y: i32, sprite: &crate::chrome::Sprite) {
+    put_layered(hwnd, Some((x, y)), sprite);
+}
+
+/// New art for a window that stays where it is, so it can be dragged meanwhile.
+pub fn redraw_layered(hwnd: HWND, sprite: &crate::chrome::Sprite) {
+    put_layered(hwnd, None, sprite);
+}
+
+fn put_layered(hwnd: HWND, at: Option<(i32, i32)>, sprite: &crate::chrome::Sprite) {
     use windows_sys::Win32::{
         Foundation::{POINT, SIZE},
         UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
@@ -1077,7 +1086,8 @@ pub fn show_layered(hwnd: HWND, x: i32, y: i32, sprite: &crate::chrome::Sprite) 
             }
             let source = CreateCompatibleDC(screen);
             let previous = SelectObject(source, bitmap);
-            let at = POINT { x: x - sprite.inset, y: y - sprite.inset };
+            let at = at.map(|(x, y)| POINT { x: x - sprite.inset, y: y - sprite.inset });
+            let at = at.as_ref().map_or(null(), std::ptr::from_ref);
             let size = SIZE { cx: sprite.width as i32, cy: sprite.height as i32 };
             let origin = POINT { x: 0, y: 0 };
             let blend = BLENDFUNCTION {
@@ -1086,7 +1096,7 @@ pub fn show_layered(hwnd: HWND, x: i32, y: i32, sprite: &crate::chrome::Sprite) 
                 SourceConstantAlpha: 255,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
-            UpdateLayeredWindow(hwnd, screen, &at, &size, source, &origin, 0, &blend, ULW_ALPHA);
+            UpdateLayeredWindow(hwnd, screen, at, &size, source, &origin, 0, &blend, ULW_ALPHA);
             SelectObject(source, previous);
             DeleteDC(source);
             DeleteObject(bitmap);

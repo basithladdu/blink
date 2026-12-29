@@ -74,6 +74,18 @@ Remove-Item "$pictures\*.gif" -EA 0
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT2 wait:400 drag:200,200,700,500 wait:900 "in:60,32,Blink recording" wait:5700 "shot:$Shots\5f-bar.png" key:91+16+83 wait:4000 "shot:$Shots\5e-video.png"
 $film = @(Get-ChildItem $pictures -Filter *.mp4 -EA 0)
 Check 'a video was recorded and stopped with Win+Shift+S' ($film.Count -eq 1 -and $film[0].Length -gt 5000)
+# How long a recording is, in seconds, as Explorer says it.
+function Long($file) { $s = New-Object -ComObject Shell.Application; $s.Namespace($file.DirectoryName).ParseName($file.Name).ExtendedProperty('System.Media.Duration') / 1e7 }
+# Cut it: press Cut, drag the right end to the middle, press Enter.
+$before = Long $film[0]
+& $try do click:731,684 wait:2500 "shot:$Shots\5l-cut.png" drag:804,502,512,502 wait:1500 "shot:$Shots\5l-dragged.png" key:13 wait:6000 "shot:$Shots\5l-done.png"
+$cut = @(Get-ChildItem $pictures -Filter *.mp4 | Where-Object { $_.FullName -ne $film[0].FullName })
+$after = if ($cut.Count) { Long $cut[0] } else { 0 }; "video: $before s, cut to $after s"
+Check 'a video was cut to half and the whole one stayed' ($cut.Count -eq 1 -and (Test-Path $film[0].FullName) -and [Math]::Abs($after - $before / 2) -lt 0.3)
+Remove-Item "$pictures\*.mp4" -EA 0
+# This PC has no camera: Blink says so, and still records.
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT2 wait:400 drag:200,200,700,500 wait:900 "in:655,32,Blink recording" wait:2500 "shot:$Shots\5m-camera.png" "in:60,32,Blink recording" wait:5700 key:91+16+83 wait:4000
+Check 'a video was recorded after there was no camera' (@(Get-ChildItem $pictures -Filter *.mp4 -EA 0).Count -eq 1)
 Remove-Item "$pictures\*.mp4" -EA 0
 
 # A window of our own to look at: slides that change by themselves, a wide sheet, or a button.

@@ -557,6 +557,7 @@ pub enum ThumbPart {
     Save,
     Pin,
     Play,
+    Cut,
     Folder,
     Gallery,
     Delete,
@@ -586,6 +587,12 @@ const THUMB_PARTS: [(ThumbPart, (&str, f32)); 8] = [
 /// The buttons after a recording.
 #[cfg(windows)]
 const FILM_PARTS: [(ThumbPart, (&str, f32)); 7] = [
+    (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, PLAY), (ThumbPart::Cut, CUT),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE),
+];
+/// A GIF has cutting under More, beside making it smaller.
+#[cfg(windows)]
+const GIF_PARTS: [(ThumbPart, (&str, f32)); 7] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, PLAY),
     (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE), (ThumbPart::More, MORE),
 ];
@@ -598,8 +605,8 @@ const MADE_PARTS: [(ThumbPart, (&str, f32)); 7] = [
 fn thumb_parts(kind: ThumbKind) -> &'static [(ThumbPart, (&'static str, f32))] {
     match kind {
         ThumbKind::Shot => &THUMB_PARTS,
-        ThumbKind::Film => &FILM_PARTS[..6],
-        ThumbKind::Gif => &FILM_PARTS,
+        ThumbKind::Film => &FILM_PARTS,
+        ThumbKind::Gif => &GIF_PARTS,
         ThumbKind::Made => &MADE_PARTS,
         // Nothing more to do to a document.
         ThumbKind::Paper => &MADE_PARTS[..6],
@@ -752,6 +759,7 @@ pub enum RecPart {
     /// Switches what the PC plays on or off.
     Sound,
     Mic,
+    Camera,
 }
 
 /// What the recording bar shows besides the time.
@@ -762,6 +770,7 @@ pub struct RecLook {
     pub paused: bool,
     pub sound: bool,
     pub mic: bool,
+    pub camera: bool,
     /// It takes pictures, so it counts those and not the seconds.
     pub counts: bool,
 }
@@ -773,7 +782,7 @@ const REC_CLOCK: f32 = 74.;
 const REC_PAD: f32 = 12.;
 
 #[cfg(windows)]
-fn rec_row(RecLook { recording, paused, sound, mic, .. }: RecLook) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
+fn rec_row(RecLook { recording, paused, sound, mic, camera, .. }: RecLook) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
     let (parts, labels, from): (&'static [RecPart], _, _) = if recording {
         if paused {
             (&[RecPart::Stop, RecPart::Resume], vec![REC_STOP, REC_RESUME], REC_CLOCK)
@@ -782,8 +791,8 @@ fn rec_row(RecLook { recording, paused, sound, mic, .. }: RecLook) -> (&'static 
         }
     } else {
         (
-            &[RecPart::Video, RecPart::Gif, RecPart::Slides, RecPart::Clicks, RecPart::Sound, RecPart::Mic, RecPart::Cancel],
-            vec![REC_VIDEO, REC_GIF, REC_SLIDES, REC_CLICKS, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, REC_CANCEL],
+            &[RecPart::Video, RecPart::Gif, RecPart::Slides, RecPart::Clicks, RecPart::Sound, RecPart::Mic, RecPart::Camera, RecPart::Cancel],
+            vec![REC_VIDEO, REC_GIF, REC_SLIDES, REC_CLICKS, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, if camera { CAM_ON } else { CAM_OFF }, REC_CANCEL],
             0.,
         )
     };
@@ -833,6 +842,149 @@ pub fn rec_bar(scale: f32, seconds: u64, look: RecLook, hot: Option<RecPart>) ->
         body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., letters_on(fill, INK), label.0);
     }
     sprite(&bright_panel(width, height, 12., true, &body), width, height, scale, SHADOW)
+}
+
+/// The camera's picture in a circle with a yellow edge, mirrored as people know themselves. A
+/// plain dark circle until there is one.
+#[cfg(windows)]
+pub fn camera_circle(side: u32, picture: Option<&image::RgbaImage>) -> Sprite {
+    let half = side as f32 / 2.;
+    let edge = (side as f32 / 45.).max(2.);
+    let mut rgba = vec![0; (side * side * 4) as usize];
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % side, i as u32 / side);
+        let far = (x as f32 + 0.5 - half).hypot(y as f32 + 0.5 - half);
+        // How much of the dot is inside a circle of this size, so the edges are smooth.
+        let inside = |size: f32| (size - far + 0.5).clamp(0., 1.);
+        let (all, seen) = (inside(half - 0.5), inside(half - 0.5 - edge));
+        let [r, g, b] = picture.map_or([0x1c, 0x18, 0x30], |picture| {
+            let [r, g, b, _] = picture.get_pixel(side - 1 - x, y).0;
+            [r, g, b]
+        });
+        let mix = |own: u8, yellow: u8| ((f32::from(own) * seen + f32::from(yellow) * (1. - seen)) * all).round() as u8;
+        *pixel = [mix(r, 0xfb), mix(g, 0xb5), mix(b, 0x18), (all * 255.).round() as u8];
+    }
+    Sprite { width: side, height: side, rgba, inset: 0 }
+}
+
+/// What can be pressed in the window that cuts a recording.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum TrimPart {
+    From,
+    To,
+    Keep,
+    Cancel,
+}
+
+/// Its measures, logical pixels: the picture's box, and the line with the two ends.
+#[cfg(windows)]
+const TRIM: (f32, f32) = (640., 500.);
+#[cfg(windows)]
+const TRIM_BOX: (f32, f32, f32, f32) = (12., 12., 616., 346.);
+#[cfg(windows)]
+const TRIM_LINE: (f32, f32, f32) = (28., 392., 584.);
+#[cfg(windows)]
+const TRIM_ROW: f32 = 456.;
+
+#[cfg(windows)]
+pub fn trim_size() -> (f32, f32) {
+    TRIM
+}
+
+/// The picture's box in physical pixels.
+#[cfg(windows)]
+pub fn trim_picture(scale: f32) -> (f32, f32) {
+    (TRIM_BOX.2 * scale, TRIM_BOX.3 * scale)
+}
+
+#[cfg(windows)]
+pub fn fit_in(picture: &image::RgbaImage, (w, h): (f32, f32)) -> image::RgbaImage {
+    thumb_fit(picture, w, h)
+}
+
+/// Milliseconds as minutes, seconds and a tenth.
+#[cfg(windows)]
+pub fn clock(ms: u32) -> String {
+    let tenths = (ms + 50) / 100;
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+}
+
+#[cfg(windows)]
+fn trim_x(long: u32, at: u32) -> f32 {
+    TRIM_LINE.0 + TRIM_LINE.2 * at as f32 / long.max(1) as f32
+}
+
+/// The moment under `x`, in physical pixels from the window's corner.
+#[cfg(windows)]
+pub fn trim_time(scale: f32, long: u32, x: i32) -> i64 {
+    ((x as f32 / scale - TRIM_LINE.0) / TRIM_LINE.2 * long as f32).round() as i64
+}
+
+#[cfg(windows)]
+fn trim_buttons() -> Vec<(f32, f32)> {
+    let row = row_spans(&[CUT_KEEP, REC_CANCEL], REC_PAD);
+    let (x, w) = row[1];
+    let from = TRIM.0 - 12. - x - w;
+    row.into_iter().map(|(x, w)| (x + from, w)).collect()
+}
+
+#[cfg(windows)]
+pub fn trim_part(scale: f32, long: u32, ends: (u32, u32), p: (i32, i32)) -> Option<TrimPart> {
+    if let Some(i) = row_at(&trim_buttons(), TRIM_ROW, scale, p) {
+        return Some([TrimPart::Keep, TrimPart::Cancel][i]);
+    }
+    let (x, y) = (p.0 as f32 / scale, p.1 as f32 / scale);
+    if (y - TRIM_LINE.1).abs() > 22. || x < TRIM_LINE.0 - 16. || x > TRIM_LINE.0 + TRIM_LINE.2 + 16. {
+        return None;
+    }
+    // The nearer end; where both are close, the side it is pressed on decides.
+    let (from, to) = (trim_x(long, ends.0), trim_x(long, ends.1));
+    Some(if x < (from + to) / 2. { TrimPart::From } else { TrimPart::To })
+}
+
+/// The window that cuts a recording: the picture at the end moved last, the line and the buttons.
+#[cfg(windows)]
+pub fn trim(scale: f32, picture: Option<&image::RgbaImage>, long: u32, ends: (u32, u32), late: bool, hot: Option<TrimPart>) -> Sprite {
+    let (w, h) = TRIM;
+    let (left, top, across, tall) = TRIM_BOX;
+    let mut body = format!(r##"<rect x="{left}" y="{top}" width="{across}" height="{tall}" rx="6" fill="#120f22"/>"##);
+    let (x, y, line) = TRIM_LINE;
+    let (from, to) = (trim_x(long, ends.0), trim_x(long, ends.1));
+    body += &format!(r##"<rect x="{x}" y="{}" width="{line}" height="8" rx="4" fill="#4a4367"/><rect x="{from}" y="{}" width="{}" height="8" fill="{YELLOW}"/>"##, y - 4., y - 4., to - from);
+    for (at, on, part) in [(from, !late, TrimPart::From), (to, late, TrimPart::To)] {
+        let fill = if hot == Some(part) { PRIMARY_HOVER } else { YELLOW };
+        let ring = if on { TEXT } else { "#1c1830" };
+        body += &format!(r##"<rect x="{}" y="{}" width="12" height="32" rx="5" fill="{fill}" stroke="{ring}" stroke-width="2"/><path d="M{at} {}v12" stroke="#1c1830" stroke-width="2" stroke-linecap="round"/>"##, at - 6., y - 16., y - 6.);
+    }
+    // Its two times on the left and right, and how long the kept part is in the middle.
+    let place = |text: &str, middle: f32| middle - mono_width(text, 12.) / 2.;
+    let (first, last, kept) = (clock(ends.0), clock(ends.1), clock(ends.1 - ends.0));
+    body += &number_paths(&first, x - 6., y + 36., 12., SUBTLE, &BADGE_GLYPHS);
+    body += &number_paths(&last, x + line + 6. - mono_width(&last, 12.), y + 36., 12., SUBTLE, &BADGE_GLYPHS);
+    body += &number_paths(&kept, place(&kept, w / 2.), y + 36., 12., YELLOW, &BADGE_GLYPHS);
+    body += &format!(r#"<path transform="translate(16 {}) scale(0.95)" fill="{SUBTLE}" d="{}"/>"#, TRIM_ROW + 21., CUT_HINT.0);
+    for (i, (label, (x, w))) in [CUT_KEEP, REC_CANCEL].iter().zip(trim_buttons()).enumerate() {
+        let lit = hot == Some([TrimPart::Keep, TrimPart::Cancel][i]);
+        let fill = match (i, lit) {
+            (0, true) => Some(PRIMARY_HOVER),
+            (0, false) => Some("url(#primary)"),
+            (_, true) => Some(GHOST_HOVER),
+            _ => None,
+        };
+        if let Some(fill) = fill {
+            body += &format!(r#"<rect x="{x}" y="{TRIM_ROW}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
+        }
+        body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, TRIM_ROW + BUTTON_H / 2. + 5., letters_on(fill, TEXT), label.0);
+    }
+    let mut out = sprite(&panel(w, h, 12., true, &body), w, h, scale, SHADOW);
+    if let Some(picture) = picture {
+        let look = Sprite { width: picture.width(), height: picture.height(), rgba: picture.as_raw().clone(), inset: 0 };
+        let middle = |from: f32, size: f32, own: u32| out.inset + ((from + size / 2.) * scale) as i32 - own as i32 / 2;
+        let at = (middle(left, across, look.width), middle(top, tall, look.height));
+        over(&mut out, &look, at.0, at.1);
+    }
+    out
 }
 
 /// A yellow frame around a word that was found, dark at its edges so it shows on any colour.
@@ -965,6 +1117,7 @@ fn number_paths(text: &str, origin: f32, baseline: f32, size: f32, color: &str, 
             '#' => 13,
             'A'..='F' => 14 + (ch as usize - 'A' as usize),
             ':' => 20,
+            '.' => 21,
             ' ' => continue,
             _ => unreachable!("capture label character: {ch:?}"),
         };
@@ -1087,6 +1240,35 @@ mod tests {
         assert!(x + w + 2. * (BAR_PAD + SHADOW) < 880.);
     }
 
+
+    #[cfg(windows)]
+    #[test]
+    fn the_cut_window_has_everything_in_its_place() {
+        let picture = image::RgbaImage::from_fn(800, 450, |x, y| image::Rgba([(x / 4) as u8, (y / 2) as u8, 120, 255]));
+        for scale in [1., 1.5, 2.] {
+            let fitted = fit_in(&picture, trim_picture(scale));
+            for ends in [(0, 9000), (2000, 6500), (8800, 9000)] {
+                let art = trim(scale, Some(&fitted), 9000, ends, true, Some(TrimPart::Keep));
+                if let Ok(dir) = std::env::var("BLINK_ART_OUT") {
+                    image::RgbaImage::from_raw(art.width, art.height, art.rgba.clone()).unwrap().save(format!("{dir}/cut-{scale}-{}.png", ends.0)).unwrap();
+                    let round = camera_circle(150, Some(&image::imageops::thumbnail(&picture, 150, 150)));
+                    image::RgbaImage::from_raw(150, 150, round.rgba).unwrap().save(format!("{dir}/circle.png")).unwrap();
+                }
+            }
+            let at = |x: f32, y: f32| ((x * scale) as i32, (y * scale) as i32);
+            let press = |x: f32| trim_part(scale, 9000, (2000, 6500), at(x, TRIM_LINE.1));
+            assert_eq!(press(trim_x(9000, 2000)), Some(TrimPart::From));
+            assert_eq!(press(trim_x(9000, 6500)), Some(TrimPart::To));
+            assert_eq!(trim_part(scale, 9000, (0, 9000), at(300., 100.)), None);
+            let (x, w) = trim_buttons()[0];
+            assert_eq!(trim_part(scale, 9000, (0, 9000), at(x + w / 2., TRIM_ROW + 10.)), Some(TrimPart::Keep));
+            assert!(trim_time(scale, 9000, at(trim_x(9000, 4000), 0.).0).abs_diff(4000) < 30);
+        }
+        let (x, w) = trim_buttons()[0];
+        println!("cut: keep {x} {w}, thumb {:?}, film {:?}", thumb_size(), row_spans(&FILM_PARTS.map(|p| p.1), THUMB_PAD));
+        assert!(CUT_HINT.1 * 0.95 + 16. < x);
+        assert_eq!((clock(0), clock(61_250), clock(5949)), ("0:00.0".into(), "1:01.3".into(), "0:05.9".into()));
+    }
 
     /// A changed message that is not in the list would go to the tray, where many never see it.
     #[cfg(windows)]

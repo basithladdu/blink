@@ -91,6 +91,7 @@ impl Rec {
             paused: self.paused.is_some(),
             sound: SOUND.load(Ordering::Acquire),
             mic: MIC.load(Ordering::Acquire),
+            camera: cam::on(),
             counts: self.counts,
         }
     }
@@ -213,6 +214,10 @@ fn draw(place: bool) {
 
 /// Three seconds to get ready, with the number in the middle of what will be recorded.
 fn count(what: What) {
+    // A moving face would make every look a new slide.
+    if matches!(what, What::Slides | What::Clicks) {
+        cam::hide();
+    }
     if let Some(bar) = with(|rec| {
         (rec.counting, rec.hot, rec.pressed) = (Some((3, what)), None, None);
         rec.bar
@@ -325,6 +330,7 @@ pub(super) fn stop() {
 
 /// Takes the bar and the line off the screen.
 fn clear() -> Option<Rec> {
+    cam::hide();
     let mut rec = REC.with(|rec| rec.borrow_mut().take())?;
     unsafe {
         UnregisterHotKey(rec.bar, ESCAPE);
@@ -409,6 +415,14 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         switch.fetch_xor(true, Ordering::AcqRel);
                         draw(true);
                     }
+                    RecPart::Camera => {
+                        if cam::on() {
+                            cam::hide();
+                        } else if let Some((area, scale)) = with(|rec| (rec.area, rec.scale)) {
+                            cam::show(area, scale);
+                        }
+                        draw(true);
+                    }
                     RecPart::Cancel | RecPart::Stop => stop(),
                 }
             }
@@ -442,6 +456,13 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
     0
+}
+
+/// The camera went off by itself.
+pub(super) fn redraw() {
+    if with(|rec| rec.counting.is_none() && !rec.ending) == Some(true) {
+        draw(false);
+    }
 }
 
 fn hover(now: Option<RecPart>) {
@@ -600,6 +621,195 @@ fn to_nv12(bgra: &[u8], w: usize, out: &mut [u8]) {
     }
 }
 
+/// NV12 to a picture. `wide` for BT.709 as in videos, else BT.601 as cameras send it.
+pub(super) fn from_nv12(planes: &[u8], w: u32, h: u32, wide: bool) -> RgbaImage {
+    RgbaImage::from_fn(w, h, |x, y| image::Rgba(colour(planes, w as usize, h as usize, (x as usize, y as usize), wide)))
+}
+
+fn colour(planes: &[u8], w: usize, h: usize, (x, y): (usize, usize), wide: bool) -> [u8; 4] {
+    let bright = 298 * (i32::from(planes[y * w + x]) - 16);
+    let at = w * h + y / 2 * w + (x & !1);
+    let (u, v) = (i32::from(planes[at]) - 128, i32::from(planes[at + 1]) - 128);
+    let (rv, gu, gv, bu) = if wide { (459, 55, 136, 541) } else { (409, 100, 208, 516) };
+    let byte = |v: i32| ((v + 128) >> 8).clamp(0, 255) as u8;
+    [byte(bright + rv * v), byte(bright - gu * u - gv * v), byte(bright + bu * u), 255]
+}
+
+/// The middle of a camera picture as a square of `side`.
+pub(super) fn square(planes: &[u8], size: (u32, u32), side: u32) -> RgbaImage {
+    let (w, h) = (size.0 as usize & !1, size.1 as usize & !1);
+    let least = w.min(h);
+    let (left, top) = ((w - least) / 2, (h - least) / 2);
+    let place = |at: u32| (at as usize * least + least / 2) / side as usize;
+    RgbaImage::from_fn(side, side, |x, y| image::Rgba(colour(planes, w, h, (left + place(x), top + place(y)), false)))
+}
+
+/// A finished recording, to look at any moment of it.
+pub(super) enum Reel {
+    Video(reel::Pictures),
+    /// The file and its length.
+    Gif(PathBuf, Duration),
+}
+
+impl Reel {
+    pub(super) fn open(path: &Path) -> Option<Self> {
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")) {
+            let long = Frames::open(path, Duration::ZERO)?.last()?.1;
+            return Some(Self::Gif(path.to_owned(), long));
+        }
+        reel::Pictures::file(path).map(Self::Video)
+    }
+
+    /// In milliseconds.
+    pub(super) fn long(&self) -> u32 {
+        match self {
+            Self::Video(film) => (film.long * 1000 / reel::SECOND) as u32,
+            Self::Gif(_, long) => long.as_millis() as u32,
+        }
+    }
+
+    /// The picture at `ms`.
+    pub(super) fn look(&mut self, ms: u32) -> Option<RgbaImage> {
+        // At the very end the last picture still shows.
+        let ms = ms.min(self.long().saturating_sub(1));
+        match self {
+            Self::Video(film) => film.look(i64::from(ms) * reel::SECOND / 1000),
+            Self::Gif(path, _) => {
+                let frames = Frames::open(path, Duration::ZERO)?;
+                let (w, h) = (u32::from(frames.read.width()), u32::from(frames.read.height()));
+                let mut last = None;
+                for (look, at) in frames {
+                    if look.is_empty() || last.is_some() && at > Duration::from_millis(u64::from(ms)) {
+                        break;
+                    }
+                    last = Some(look);
+                }
+                Some(picture(&last?, w, h))
+            }
+        }
+    }
+}
+
+const NOT_CUT: &str = "Could not cut the recording. It is still whole in the gallery.";
+
+/// A new recording with only the part between two moments, in milliseconds, beside the whole one.
+pub(super) fn cut(path: &Path, from: u32, to: u32) -> Result<(PathBuf, RgbaImage), String> {
+    let making = crate::store::temp().join("recording");
+    std::fs::create_dir_all(&making).map_err(|_| NOT_SAVED)?;
+    let gif = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif"));
+    let ext = if gif { "gif" } else { "mp4" };
+    let half = making.join(format!("Blink_cut_{}.{ext}", std::process::id()));
+    let made = if gif { cut_gif(path, &half, from, to) } else { cut_video(path, &half, from, to) };
+    let folder = path.parent().map_or_else(settings::gallery_folder, Path::to_owned);
+    let made = made.and_then(|first| Ok((keep(&half, &folder, ext)?, first)));
+    let _ = std::fs::remove_file(&half);
+    made
+}
+
+fn cut_gif(path: &Path, half: &Path, from: u32, to: u32) -> Result<RgbaImage, String> {
+    let (from, to) = (Duration::from_millis(from.into()), Duration::from_millis(to.into()));
+    let frames = Frames::open(path, Duration::ZERO).ok_or(NOT_CUT)?;
+    let (w, h) = (u32::from(frames.read.width()), u32::from(frames.read.height()));
+    // What shows when the kept part begins, then everything up to its end.
+    let mut before = None;
+    let mut inside = Vec::new();
+    for (look, at) in frames {
+        if look.is_empty() || at >= to {
+            break;
+        }
+        if at <= from {
+            before = Some(look);
+        } else {
+            inside.push((look, at - from));
+        }
+        // Two minutes of whole pictures would not fit in memory.
+        if inside.len() > 1 && inside.len() * (w * h * 4) as usize > 1 << 30 {
+            return Err("That part is too long to cut here. Keep a shorter one.".into());
+        }
+    }
+    let first = before.ok_or(NOT_CUT)?;
+    let look = picture(&first, w, h);
+    let all = std::iter::once((first, Duration::ZERO)).chain(inside).chain([(Vec::new(), to - from)]);
+    let file = std::io::BufWriter::new(std::fs::File::create(half).map_err(|_| NOT_SAVED)?);
+    write_gif(file, w, h, w.max(h), all).map_err(|_| NOT_SAVED)?;
+    Ok(look)
+}
+
+fn cut_video(path: &Path, half: &Path, from: u32, to: u32) -> Result<RgbaImage, String> {
+    let time = |ms: u32| i64::from(ms) * reel::SECOND / 1000;
+    let (from, to) = (time(from), time(to));
+    let source = reel::Pictures::file(path).ok_or(NOT_CUT)?;
+    let sound = reel::Sounds::file(path);
+    let (w, h) = (source.size.0 & !1, source.size.1 & !1);
+    let film = Film::open(half, w, h, sound.is_some())?;
+    source.go(from).ok_or(NOT_CUT)?;
+    if let Some(sound) = &sound {
+        sound.go(from).ok_or(NOT_CUT)?;
+    }
+    let tick = |at: i64| ((at - from).max(0) * i64::from(FPS) + reel::SECOND / 2) / reel::SECOND;
+    let last = (tick(to) - 1).max(0);
+    // Sound goes in up to the picture just written, so a player finds both close together.
+    let mut written = 0u64;
+    let total = ((to - from) as u64 * u64::from(hear::RATE)) / reel::SECOND as u64;
+    let mut listen = |until: i64| -> Result<(), String> {
+        let Some(sound) = &sound else { return Ok(()) };
+        let until = ((until - from).max(0) as u64 * u64::from(hear::RATE) / reel::SECOND as u64).min(total);
+        while written < until {
+            let Some((moments, at)) = sound.next() else { return Ok(()) };
+            // Rounded, as the file's own times are a hair off.
+            let begins = ((at - from) * i64::from(hear::RATE) + reel::SECOND / 2).div_euclid(reel::SECOND);
+            let skip = (written as i64 - begins).max(0) as usize;
+            let Some(moments) = moments.get(skip..).filter(|rest| !rest.is_empty()) else { continue };
+            let begins = (begins + skip as i64) as u64;
+            if begins >= total {
+                return Ok(());
+            }
+            let moments = &moments[..moments.len().min((total - begins) as usize)];
+            film.add_sound((begins, moments.to_vec()))?;
+            written = begins + moments.len() as u64;
+        }
+        Ok(())
+    };
+    // The picture that shows at the start may have come before it.
+    let (mut held, mut done) = (None::<Vec<u8>>, -1i64);
+    let mut first = None;
+    while let Some((planes, at)) = source.next() {
+        if tick(at) > last {
+            break;
+        }
+        if at > from && tick(at) > 0 {
+            if let Some(before) = held.take()
+                && done < 0
+            {
+                first = Some(from_nv12(&before, w, h, true));
+                film.add(&before, 0)?;
+                done = 0;
+            }
+            if tick(at) > done {
+                first.get_or_insert_with(|| from_nv12(&planes, w, h, true));
+                done = if done < 0 { 0 } else { tick(at) };
+                film.add(&planes, done as u64)?;
+                listen(at)?;
+            }
+        }
+        held = Some(planes);
+    }
+    // The last picture again, so it is as long as was asked for.
+    if let Some(planes) = held
+        && done < last
+    {
+        first.get_or_insert_with(|| from_nv12(&planes, w, h, true));
+        if done < 0 && last > 0 {
+            film.add(&planes, 0)?;
+        }
+        film.add(&planes, last as u64)?;
+    }
+    listen(to)?;
+    let first = first.ok_or(NOT_CUT)?;
+    film.close()?;
+    Ok(first)
+}
+
 /// An MP4 being written with Media Foundation. Its functions are looked up when first needed:
 /// "N" editions of Windows come without them, and Blink must still start there.
 struct Film {
@@ -610,7 +820,7 @@ struct Film {
 
 type NewObject = unsafe extern "system" fn(*mut *mut core::ffi::c_void) -> HRESULT;
 
-fn made<T: Interface>(make: impl FnOnce(*mut *mut core::ffi::c_void) -> HRESULT) -> windows::core::Result<T> {
+pub(super) fn made<T: Interface>(make: impl FnOnce(*mut *mut core::ffi::c_void) -> HRESULT) -> windows::core::Result<T> {
     let mut object = null_mut();
     make(&mut object).ok()?;
     if object.is_null() {
@@ -1121,6 +1331,85 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert!(&bytes[4..8] == b"ftyp" && bytes.windows(4).any(|part| part == b"moov") && bytes.windows(4).any(|part| part == b"avc1"));
         assert!(bytes.windows(4).any(|part| part == b"mp4a"));
+    }
+
+    /// Cuts a real MP4 and looks at what is left.
+    #[test]
+    fn a_video_is_cut_where_it_was_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("whole.mp4");
+        let (w, h) = (322, 182);
+        let film = match Film::open(&path, w, h, true) {
+            Err(message) if message == NO_ENCODER => return println!("no encoder here"),
+            film => film.unwrap(),
+        };
+        // Four seconds, each a brightness of its own; a tone only in the third.
+        let grey = |second: u64| 40 + 50 * second as u8;
+        for n in 0..120u64 {
+            let mut planes = vec![128; (w * h * 3 / 2) as usize];
+            planes[..(w * h) as usize].fill(grey(n / 30));
+            film.add(&planes, n).unwrap();
+            let tone = |i: u64| if n / 30 == 2 { ((i as f32 / hear::RATE as f32 * 440. * std::f32::consts::TAU).sin() * 9000.) as i16 } else { 0 };
+            film.add_sound((n * 1600, (n * 1600..(n + 1) * 1600).map(|i| [tone(i); 2]).collect())).unwrap();
+        }
+        film.close().unwrap();
+        let light = |look: &RgbaImage| i32::from(look.get_pixel(100, 90).0[0]);
+        let near = |look: &RgbaImage, second: u64| (light(look) - (i32::from(grey(second)) - 16) * 298 / 256).abs() < 8;
+        let mut whole = Reel::open(&path).unwrap();
+        assert!(whole.long().abs_diff(4000) < 60, "{}", whole.long());
+        for (ms, second) in [(0, 0), (900, 0), (1500, 1), (3500, 3), (4000, 3), (2500, 2)] {
+            let look = whole.look(ms).unwrap();
+            assert!(look.dimensions() == (w, h) && near(&look, second), "at {ms}: {}", light(&look));
+        }
+        let (made, first) = cut(&path, 1500, 3500).unwrap();
+        assert!(made != path && path.exists() && near(&first, 1), "first {}", light(&first));
+        let mut short = Reel::open(&made).unwrap();
+        assert!(short.long().abs_diff(2000) < 60, "{}", short.long());
+        for (ms, second) in [(0, 1), (300, 1), (700, 2), (1300, 2), (1700, 3), (1990, 3)] {
+            let look = short.look(ms).unwrap();
+            assert!(near(&look, second), "cut at {ms}: {}", light(&look));
+        }
+        // The tone was from 2.0 to 3.0, so now it is from 0.5 to 1.5.
+        let sound = reel::Sounds::file(&made).unwrap();
+        let mut heard = vec![0u16; 2100];
+        while let Some((moments, at)) = sound.next() {
+            for (i, moment) in moments.iter().enumerate() {
+                let ms = (at / 10_000) as usize + i / 48;
+                if let Some(spot) = heard.get_mut(ms) {
+                    *spot = (*spot).max(moment[0].unsigned_abs());
+                }
+            }
+        }
+        let loud = |from: usize, to: usize| *heard[from..to].iter().max().unwrap();
+        assert!(loud(0, 440) < 500 && loud(700, 1300) > 5000 && loud(1560, 1950) < 500, "{} {} {}", loud(0, 440), loud(700, 1300), loud(1560, 1950));
+    }
+
+    #[test]
+    fn a_gif_is_cut_where_it_was_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("whole.gif");
+        let (w, h) = (200, 80);
+        let seen = moving(5, w, h);
+        let times = seen.iter().cloned().zip((0..).map(|i| Duration::from_millis(500 * i))).chain([(Vec::new(), Duration::from_millis(2500))]);
+        write_gif(std::fs::File::create(&path).unwrap(), w, h, GIF_SIDE, times).unwrap();
+        let mut whole = Reel::open(&path).unwrap();
+        assert!(whole.long() == 2500 && whole.look(700).unwrap() == picture(&seen[1], w, h) && whole.look(2500).unwrap() == picture(&seen[4], w, h));
+        let (made, first) = cut(&path, 700, 1800).unwrap();
+        assert!(first == picture(&seen[1], w, h));
+        let left: Vec<_> = Frames::open(&made, Duration::ZERO).unwrap().map(|(look, at)| (look, at.as_millis())).collect();
+        assert_eq!(left.iter().map(|part| part.1).collect::<Vec<_>>(), [0, 300, 800, 1100]);
+        assert!((0..3).all(|i| picture(&left[i].0, w, h) == picture(&seen[i + 1], w, h)));
+    }
+
+    #[test]
+    fn a_picture_comes_back_from_the_video_colours() {
+        for bgr in [[0, 0, 0], [255, 255, 255], [0, 0, 255], [40, 180, 90], [200, 60, 20]] {
+            let bgra: Vec<u8> = (0..4).flat_map(|_| [bgr[0], bgr[1], bgr[2], 255]).collect();
+            let mut planes = [0; 6];
+            to_nv12(&bgra, 2, &mut planes);
+            let [r, g, b, _] = from_nv12(&planes, 2, 2, true).get_pixel(1, 1).0;
+            assert!(b.abs_diff(bgr[0]) < 6 && g.abs_diff(bgr[1]) < 6 && r.abs_diff(bgr[2]) < 6, "{bgr:?} {r} {g} {b}");
+        }
     }
 
     /// Records a corner of the real screen with what the PC plays, with a pause in the middle.

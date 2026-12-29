@@ -38,6 +38,8 @@ pub(crate) enum Task {
     Fingerprint,
     /// Paste the picture and move its file to the Recycle Bin.
     Once,
+    /// Opens the window that cuts a recording.
+    Shorter,
     /// A smaller copy of a GIF.
     Smaller(usize),
 }
@@ -168,19 +170,24 @@ pub(crate) fn ask(owner: HWND, count: usize, corner: bool) -> Option<Task> {
     })
 }
 
-/// The menu for a GIF: how small it must be.
+/// The menu for a GIF: how small it must be, or cut it shorter.
 fn ask_gif(owner: HWND) -> Option<Task> {
+    const SHORTER: usize = 100;
     unsafe {
         let menu = CreatePopupMenu();
         for (i, (_, name)) in GIF_LIMITS.iter().enumerate() {
             AppendMenuW(menu, MF_STRING, 1 + i, text16(&format!("Make this GIF under {name}")).as_ptr());
         }
+        AppendMenuW(menu, MF_STRING, SHORTER, w!("Cut it shorter..."));
         let mut at = POINT::default();
         GetCursorPos(&mut at);
         front_for_menu(owner);
         let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, at.x, at.y, 0, owner, null());
         DestroyMenu(menu);
         PostMessageW(owner, WM_NULL, 0, 0);
+        if choice as usize == SHORTER {
+            return Some(Task::Shorter);
+        }
         GIF_LIMITS.get((choice as usize).checked_sub(1)?).map(|limit| Task::Smaller(limit.0))
     }
 }
@@ -667,7 +674,7 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
                 many => words(many.join("\r\n"), None, format!("Copied {} payment numbers. Check them in your bank.", many.len())),
             }
         }
-        Task::Fingerprint | Task::Once | Task::Smaller(_) => unreachable!("done above"),
+        Task::Fingerprint | Task::Once | Task::Shorter | Task::Smaller(_) => unreachable!("done above"),
     }
 }
 
@@ -721,6 +728,10 @@ pub(super) fn start(files: Vec<PathBuf>, windows: Vec<String>, target: HWND) {
     let Some(task) = task else { return };
     if task == Task::Once {
         return thumb::paste_once();
+    }
+    if task == Task::Shorter {
+        thumb::hide();
+        return trim::open(files[0].clone(), target);
     }
     tell("Working on it...");
     let (tray, target) = (tray as usize, target as usize);

@@ -9,7 +9,10 @@ mod more;
 mod overlay;
 mod pin;
 mod hear;
+mod cam;
 mod rec;
+mod reel;
+mod trim;
 mod shortcut;
 mod steps;
 mod thumb;
@@ -68,6 +71,10 @@ const THUMB: usize = 5;
 const PIN: usize = 6;
 /// The recording bar, and the lines around what is recorded.
 const REC_BAR: usize = 7;
+/// The camera's circle.
+const CAM: usize = 8;
+/// Where a recording is cut shorter.
+const TRIM_BOX: usize = 9;
 /// A settings or welcome process exited; the capture settings may have changed.
 const SETTINGS_CLOSED: u32 = WM_APP + 3;
 /// An update check finished on a worker thread.
@@ -90,6 +97,10 @@ const SETTINGS_SAVED: u32 = WM_APP + 11;
 const MORE_DONE: u32 = WM_APP + 12;
 /// The words on the screen are read.
 const FOUND: u32 = WM_APP + 13;
+/// There is no camera, or it cannot be used.
+const CAM_FAILED: u32 = WM_APP + 14;
+/// A recording is cut shorter.
+const TRIM_DONE: u32 = WM_APP + 15;
 /// The title of the window in front when the last capture began.
 static TITLE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
@@ -712,6 +723,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     find::tick();
                     return 0;
                 }
+                CAM_FAILED => {
+                    cam::failed();
+                    return 0;
+                }
+                TRIM_DONE => {
+                    trim::finished();
+                    return 0;
+                }
                 REC_DONE => {
                     rec::finished();
                     return 0;
@@ -800,6 +819,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return pin::message(hwnd, msg, wp, lp);
         } else if kind == REC_BAR {
             return rec::message(hwnd, msg, wp, lp);
+        } else if kind == CAM {
+            return cam::message(hwnd, msg, wp, lp);
+        } else if kind == TRIM_BOX {
+            return trim::message(hwnd, msg, wp, lp);
         } else {
             match msg {
                 WM_ERASEBKGND => return 1,

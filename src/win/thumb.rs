@@ -465,6 +465,10 @@ fn act(part: ThumbPart) {
             hide();
             if part == ThumbPart::Play { rec::play(&files[0]) } else { reveal(&files[0]) }
         }
+        ThumbPart::Cut if !files.is_empty() => {
+            hide();
+            trim::open(files[0].clone(), target);
+        }
         ThumbPart::More if !files.is_empty() => {
             let titles = APP.with(|app| {
                 let app = app.borrow();

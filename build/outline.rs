@@ -56,6 +56,7 @@ pub fn generate(out: &Path) {
         "Could not save the recording. Check that the disk has space.",
         "That is too small to record. Drag a bigger box.",
         "That is too big to record. Pick one screen.",
+        "The camera did not start. Close other apps that use it and try again.",
         "Could not copy the words. Try again.",
         "Could not take the long page.",
         "Nothing scrolled there. Pick Long page, then click the part that scrolls.",
@@ -88,7 +89,7 @@ pub fn generate(out: &Path) {
         ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
         ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin"),
         ("T_RECORD", "Record"), ("RECORD_HINT", "Click a window, or drag a box over what you want to record."),
-        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_SLIDES", "Every slide"), ("REC_CLICKS", "Every click"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
+        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_SLIDES", "Every slide"), ("REC_CLICKS", "Every click"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("CAM_ON", "Camera: on"), ("CAM_OFF", "Camera: off"), ("CUT", "Cut"), ("CUT_KEEP", "Keep this part"), ("CUT_HINT", "Drag the yellow ends. The part in between is kept."), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
         ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("DELETE", "Delete"), ("MORE", "More")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);
@@ -98,7 +99,7 @@ pub fn generate(out: &Path) {
         writeln!(rust, "const {name}: (&str, f32) = ({path:?}, {width:?});").unwrap();
     }
     for (name, size, chars) in [
-        ("BADGE_GLYPHS", 12, "0123456789-,×#ABCDEF:"),
+        ("BADGE_GLYPHS", 12, "0123456789-,×#ABCDEF:."),
         ("COUNTDOWN_GLYPHS", 18, "0123456789-,×"),
     ] {
         let glyphs: Vec<_> = chars

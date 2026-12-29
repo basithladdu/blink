@@ -74,6 +74,16 @@ Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames 
 
 Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, pick **Record**, then click a window or drag a box. Choose **Record video** (MP4) or **Record GIF**. Blink counts 3, 2, 1 and begins. **Pause** stops it for a while, and that time is not in the video. Press **Stop**, or the same keys again, and the file is ready to paste or drag into a chat. It is also in the gallery. To record what the PC plays, or your voice, press **Sound** or **Mic** on the bar first. Both are off until you switch them on. A GIF never has sound. A GIF stops by itself after two minutes.
 
+On the same bar, **Every slide** takes one picture each time a new slide stops moving, and **Every click** takes one at each click, with a red ring where you clicked. Press **Stop**, and they are all together in the corner. **More** turns them into one PDF, or a Word guide with numbered steps.
+
+### Find a word on the screen
+
+The program has no search? Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, then <kbd>Ctrl</kbd> + <kbd>F</kbd>, and type the word. Blink puts a yellow frame round every place it finds. The words are read on your PC.
+
+### A sheet that is too wide
+
+Press **Long page**, hold <kbd>Shift</kbd> and click the sheet. Blink scrolls to the right by itself and gives you one wide picture.
+
 ### Hide private details
 
 <div align="center"><img src=".github/assets/hide.png" width="640" alt="An email address, a phone number and three secret keys covered in black"></div>

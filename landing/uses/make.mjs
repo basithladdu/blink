@@ -21,7 +21,7 @@ const cells=`<div class="cells"><table>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(
 const raw={};
 for(const [k,n] of Object.entries({table:'1 table',payment:'3 payment',chat:'4 chat',id:'5 id card',before:'6 before',after:'7 after',long:'8 long'}))raw[k]=take(`raw/${n}.png`,k+'.png');
 for(const [k,n] of Object.entries({plans:'1 plans before',plans2:'2 plans after',dark:'3 dark',sign:'4 signature photo',face:'5 passport photo'}))raw[k]=take(`raw2/${n}.png`,k+'.png');
-const menu={};for(const k of ['more','fit','pdf','form','proof','report','copy','main','page'])menu[k]=take(`menu/${k}.png`,`menu-${k}.png`);
+const menu={};for(const k of ['more','fit','pdf','form','proof','report','copy','main','page','long'])menu[k]=take(`menu/${k}.png`,`menu-${k}.png`);
 const files={
 whole:take('view/whole.png','whole-page.png'),first:take('view/first.png','first-screen.png'),
 small:take(A+'5 id card under 50 KB.jpg','id-card-under-50-kb.jpg'),pdf:take(A+'1 table on A4.pdf','all-on-a4.pdf'),pdf1:take('view/pdf-1.png','pdf-page.png'),
@@ -33,6 +33,7 @@ seal:take(B+'1 plans before with checked date.png','with-checked-date.png'),seal
 changed:take(B+'1 plans before what changed.png','what-changed.png'),light:take(B+'3 dark light.png','dark-made-light.png'),
 border:take(B+'1 plans before border.png','with-border.png'),signed:take(B+'4 signature photo signature.png','signature-cut-out.png'),
 photos:take(B+'5 passport photo photos on A4.pdf','photos-on-a4.pdf'),photos1:take('view/photos.png','photos-page.png'),
+...Object.fromEntries(['word-before','word-found','slide-0','slide-1','slide-2','click-0','click-1','click-2','wide','wide-first'].map(n=>[n,take(`v9/${n}.png`,n+'.png')])),
 };
 const G={form:'For a form or an office',proof:'For proof',report:'For a report or a guide',copy:'Copy the words or numbers'};
 // slug, title, who, problem, where in the menu, what to press, extra step, before, after, files, good to know
@@ -42,6 +43,26 @@ const U=[
  steps:[['Open the page and press <b>Win + Shift + S</b>.'],['Click <b>Whole web page</b> in the row of tools. It is there when a browser is in front.','page','The row of tools, with Whole web page'],['Take your hand off the mouse. Blink goes to the top of the page, scrolls down by itself, and shows the picture when it reaches the end. Press Esc to stop early and keep what it has.']],
  a:['What fits on the screen',pic(files.first,'The first screen of a long page')],b:['What Blink gives you (scroll inside it)',pic(files.whole,'One very tall picture with all 60 parts of the page',1)],f:[[files.whole,'The whole page as one picture']],
  know:'A video or an advert that keeps moving can stop it early. You keep the part it captured.'},
+{s:'picture-of-every-slide',t:'Get a picture of every slide',g:'take',isnew:1,wide:1,who:'Students, and anyone in an online class, a webinar or a meeting.',
+ why:'You take a screenshot at every new slide, miss two of them, and hear nothing of what was said. Or you ask for the slides, and nobody sends them.',
+ steps:[['Press <b>Win + Shift + S</b> and press <b>Record</b>.'],['Click the window with the slides, or drag a box round them.'],['Press <b>Every slide</b>. Blink counts 3, 2, 1. After that it takes one picture each time a new slide stops moving.'],['When the class is over, press <b>Stop</b>. All the slides are together in the corner. Drag them into a chat, or press <b>More</b> and make one PDF or a Word file.']],
+ a:['The first slide',pic(files['slide-0'],'Slide 1 in a white window')],b:['The next two. Blink kept each slide once',`<div class="pair">${pic(files['slide-1'],'Slide 2')}${pic(files['slide-2'],'Slide 3')}</div>`],f:[[files['slide-0'],'Slide 1'],[files['slide-1'],'Slide 2'],[files['slide-2'],'Slide 3']],
+ know:'Drag the box round the slide only. A teacher’s camera or a video inside the box keeps moving, and Blink waits for the picture to stand still. It stops at 300 pictures. Ask before you copy slides that are not yours.'},
+{s:'picture-at-every-click',t:'Get a picture at every click',g:'report',isnew:1,wide:1,who:'Support staff, trainers, testers, and anyone who has to show others how a program works.',
+ why:'To write a guide, people do one step, stop, take a screenshot, draw a circle on it, and go back to the program. For twenty steps, they do that twenty times.',
+ steps:[['Press <b>Win + Shift + S</b> and press <b>Record</b>.'],['Click the window you want to show, or drag a box round it.'],['Press <b>Every click</b>. Then do the work as you always do. Blink takes a picture at each click and puts a red ring where you clicked.'],['Press <b>Stop</b>. Then press <b>More</b>, point at <b>For a report or a guide</b>, and choose <b>Word file with numbered steps</b>.','report','The menu, open at For a report or a guide']],
+ a:['The first click',pic(files['click-0'],'A sheet with a red ring round the clicked cell, 614')],b:['The next two clicks',`<div class="pair">${pic(files['click-1'],'The same sheet, the ring is round 928')}${pic(files['click-2'],'The same sheet, the ring is round 435')}</div>`],f:[[files['click-0'],'Click 1'],[files['click-1'],'Click 2'],[files['click-2'],'Click 3']],
+ know:'Only clicks inside your box are taken. What you type is not recorded, but it is in the picture if it is on the screen. Cover passwords and names before you share the guide.'},
+{s:'wide-sheet-in-one-picture',t:'Get a wide sheet in one picture',g:'take',isnew:1,wide:1,who:'Accountants, planners, and anyone whose table goes on to the right.',
+ why:'The sheet has 24 columns and the screen shows 7. People take three or four screenshots and join them by hand.',
+ steps:[['Press <b>Win + Shift + S</b> and press <b>Long page</b>.'],['Hold <b>Shift</b> and click the sheet, or hold <b>Shift</b> and drag a box round the cells.','long','The capture screen with Long page chosen, and the line: Hold Shift to go sideways, for a wide sheet'],['Take your hand off the mouse. Blink scrolls to the right by itself and joins the parts. Press Esc to stop early and keep what it has.']],
+ a:['What fits on the screen: 7 columns',pic(files['wide-first'],'A sheet from Month 1 to Month 7')],b:['What Blink gives you: all 24 columns',pic(files.wide,'The same sheet from Month 1 to Month 24 in one wide picture')],f:[[files.wide,'The whole sheet as one picture']],
+ know:'You can also right-click Blink near the clock and choose <b>Wide sheet, sideways</b>. We tried it on a table in a Windows program, not in Excel itself. If your Excel does not scroll, please tell us.'},
+{s:'find-a-word-on-the-screen',t:'Find a word on a screen that has no search',g:'copy',isnew:1,who:'Anyone with a long list, a scanned page or an old program where Ctrl + F does nothing.',
+ why:'The name is somewhere on the screen, and the program has no search. So you read every row with your finger.',
+ steps:[['Press <b>Win + Shift + S</b>, then <b>Ctrl + F</b>.'],['Type the word, name or number, and press <b>Find it</b>.'],['Blink puts a yellow frame round every place it finds. Click anywhere to clear the frames.']],
+ a:['The screen',pic(files['word-before'],'A table with many numbers and month names')],b:['Looking for “month 23”',pic(files['word-found'],'The same table with a yellow frame round Month 23')],f:[[files['word-found'],'The picture with the frame']],
+ know:'It looks at what is on the screen now, not at the part you have to scroll to. It reads the words on your PC, and it can miss small or blurred ones. Windows must have text reading for your language.'},
 {s:'photo-under-50-kb',t:'Make a photo or screenshot fit under 50 KB',who:'Anyone filling a government, exam or job form, and the shops that fill them for others.',m:'fit',item:'Under 50 KB',
  why:'The form says “photo must be under 50 KB” and refuses your file. People then upload their ID card to a random “photo compressor” website.',
  a:['The screenshot',pic(raw.id,'A sample ID card')],b:[`Under 50 KB (${size(files.small)})`,pic(files.small,'The same ID card, still easy to read')],f:[[raw.id,'The raw screenshot'],[files.small,'The smaller file']],
@@ -194,12 +215,12 @@ const part=(name,list)=>`<section>
 fs.writeFileSync(pub+'/uses.html',page('/uses','What you can do with a screenshot in Blink',`${U.length} everyday screenshot problems, each with a short guide, real pictures and the files to try.`,'What you can do with a screenshot',
 `<p>Here are ${U.length} problems people have, and how Blink solves each one. Every guide shows the steps with real pictures, and has the raw files so you can try it. The pictures stay on your PC.</p>
   <p><a class="btn" href="/uses/blink-guide.pdf" download>Download all of them as one PDF</a></p>`,'<a href="/">← Blink</a>',
-[part('Take it',U.filter(u=>u.s==='whole-web-page')),part(G.form,U.filter(u=>u.g==='form'||u.m==='fit'||u.m==='pdf')),part(G.proof,U.filter(u=>u.g==='proof')),part(G.report,U.filter(u=>u.g==='report')),part(G.copy,U.filter(u=>u.g==='copy')),part('Before you send it',U.filter(u=>u.m==='main'))].join('\n')+`
+[part('Take it',U.filter(u=>u.s==='whole-web-page'||u.g==='take')),part(G.form,U.filter(u=>u.g==='form'||u.m==='fit'||u.m==='pdf')),part(G.proof,U.filter(u=>u.g==='proof')),part(G.report,U.filter(u=>u.g==='report')),part('Find, copy or add up words and numbers',U.filter(u=>u.g==='copy')),part('Before you send it',U.filter(u=>u.m==='main'))].join('\n')+`
 <section><h2>Where these came from</h2><p>We searched for where people run into these problems, and wrote down every link. <a href="https://github.com/basithladdu/blink/blob/blink/docs/USES.md">Read the list and its sources</a>.</p>${get}</section>`));
 // The same guides, one after another, for the PDF. Printed by Edge, not published.
 fs.writeFileSync(import.meta.dirname+'/guide.html',page('/uses','Blink guide','','What you can do with a screenshot in Blink',`<p>${U.length} short guides. All names, numbers and amounts are made up. The files are at blink.wedevit.in/uses.</p><p>Blink is built on enquadre, an open source app by Microck: github.com/Microck/enquadre</p>`,'blink.wedevit.in',U.map((u,i)=>`<section class="guide-page"><h2>${i+1}. ${u.t}</h2>${guide(u,3)}</section>`).join('\n')).replace(/loading="lazy"/g,'').replace(' (scroll inside it)','').replace(foot,''));
 const map=fs.readFileSync(pub+'/sitemap.xml','utf8').replace(/<url><loc>[^<]*\/(uses|check)[^<]*<\/loc>.*?<\/url>/g,'');
-fs.writeFileSync(pub+'/sitemap.xml',map.replace('</urlset>',['/uses','/check',...U.map(u=>'/uses/'+u.s)].map(u=>`<url><loc>${SITE}${u}</loc><lastmod>2026-12-28</lastmod></url>`).join('')+'</urlset>'));
+fs.writeFileSync(pub+'/sitemap.xml',map.replace('</urlset>',['/uses','/check',...U.map(u=>'/uses/'+u.s)].map(u=>`<url><loc>${SITE}${u}</loc><lastmod>2026-12-29</lastmod></url>`).join('')+'</urlset>'));
 fs.writeFileSync(pub+'/uses.css',`.uses-top{background:#fbb518;padding:28px 22px 48px}
 .uses-top>*{max-width:980px;margin-inline:auto}
 .uses-top h1{font-size:clamp(2.2rem,6vw,4rem);letter-spacing:-.03em;margin-block:20px 14px;text-wrap:balance}

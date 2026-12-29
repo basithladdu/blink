@@ -4,6 +4,14 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.9.0, 29 December 2026
+
+- A picture of every slide: press Record, then "Every slide". Blink takes one picture each time a new slide stops moving.
+- A picture at every click: press Record, then "Every click". A red ring shows where you clicked. More, then "Word file with numbered steps" makes a guide of them.
+- A wide sheet in one picture: press Long page, hold Shift and click the sheet. Blink scrolls to the right by itself. Tried on a table in a Windows program, not in Excel itself.
+- Find a word on the screen: press Ctrl + F on the capture screen and type it. Blink puts a yellow frame round every place.
+- A pasted picture now says how big it was on your screen, so that Outlook and Word can show it at that size. Not tried in Outlook itself.
+
 ### 0.8.0, 29 December 2026
 
 - Find a screenshot by the words in it: open the gallery and type. Blink reads the pictures on your PC the first time you look for something, and remembers the words so the next time is quick. Words need a Windows language with text recognition.

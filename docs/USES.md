@@ -1,6 +1,6 @@
 # What people struggle with, and what Blink should do about it
 
-Looked up on 28 December 2026. 25 problems Blink does not solve yet, worst first, then 6 it already solves.
+Looked up on 28 December 2026. 25 problems, worst first, then 6 that Blink already solved on that day. Since version 0.9.0, 29 December 2026, Blink has an answer to all 25. The size in Outlook and the wide sheet were not tried in Outlook and Excel themselves.
 
 **How they are ranked.** Four marks out of 5: how much it hurts, how often it happens, how few tools solve it, and how small it is to build. The marks are our own judgement, not a survey. "Source" says what kind of proof there is. "We found no tool" means we did not find one in our search, not that none exists. We did not read Reddit or Amazon.
 

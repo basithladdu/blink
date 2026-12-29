@@ -3,7 +3,7 @@
 (() => {
   const read = k => { try { return localStorage.getItem(k); } catch { return 'x'; } };   // storage blocked: do not ask
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
-  const ask = document.getElementById('ask'), hire = document.getElementById('hire'), day = new Date().toDateString();
+  const ask = document.getElementById('ask'), hire = document.getElementById('hire'), safe = document.getElementById('safe'), day = new Date().toDateString();
   const support = document.getElementById('support');
   // A link to one part, such as /#support, goes straight there, without the slide down the whole page.
   let moved = false;
@@ -13,7 +13,10 @@
   // First visit: the coffee. On another day: the software one.
   const next = !met ? ask : !read('blink-hired') && met !== day ? hire : null;
   const show = d => { put(d === ask ? 'blink-met' : 'blink-hired', day); d.showModal(); };
-  for (const d of [ask, hire]) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  for (const d of [ask, hire, safe]) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  // The file is on its way: say what Windows may show, before the person meets it.
+  document.querySelectorAll('a[href="/Blink-Setup.exe"]').forEach(b => b.addEventListener('click', () => { if (!safe.open) safe.showModal(); }));
+  safe.addEventListener('close', () => document.getElementById('install').scrollIntoView());
   // We cannot see a payment. Someone who opens the coffee page is thanked, and never asked again here.
   document.addEventListener('click', e => {
     if (!e.target.closest('a[href*="buymeacoffee.com"]')) return;
@@ -27,7 +30,7 @@
       s++;
       const half = scrollY > 200 && (scrollY + innerHeight) * 2 > document.documentElement.scrollHeight;
       if (next === hire ? s < 60 : s < 30 && !(s >= 10 && half)) return;
-      if (document.querySelector('.frozen')) return;      // busy with a screenshot
+      if (document.querySelector('.frozen, dialog[open]')) return;      // busy with a screenshot
       const at = support.getBoundingClientRect();
       if (next === ask && at.top < innerHeight && at.bottom > 0) { s = 0; return; }   // the coffee button is already on screen
       clearInterval(timer);

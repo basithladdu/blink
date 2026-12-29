@@ -34,7 +34,7 @@ export default {
     try { wish = JSON.parse(body); } catch { return answer(400); }
     const text = String(wish?.text ?? '').trim(), contact = String(wish?.contact ?? '').trim();
     if (wish?.site) return answer(201);            // a robot filled the hidden box
-    if (text.length < 5 || text.length > 1000 || contact.length > 120) return answer(400);
+    if (text.length < 5 || text.length > 1000 || contact.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return answer(400);
     try {
       // At most 300 a day, so nobody can fill the database. The same words twice in a day are kept once.
       const { today, same } = await env.DB.prepare(

@@ -1,4 +1,4 @@
-// The speed race, the feature request form, and the way to the install steps after a download.
+// The speed race and the feature request form.
 (() => {
   const $ = id => document.getElementById(id);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -37,9 +37,6 @@
     new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); go(); } }, { threshold: 1 }).observe(race);
   } else run.parentElement.hidden = true;
 
-  // The file is on its way: show what to press next.
-  document.querySelector('.first').addEventListener('click', () => setTimeout(() => $('install').scrollIntoView(), 600));
-
   const form = $('wish'), say = $('wish-say'), send = form.querySelector('button');
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -55,7 +52,7 @@
     send.disabled = false;
     if (r === 201) { form.reset(); say.textContent = 'I got it. Thank you!'; }
     else say.textContent = r === 429 ? 'That is a lot at once. Try again in a minute.'
-      : r === 400 ? 'Write a little more, so I know what you need.'
+      : r === 400 ? 'Please check your email, and write a little more about what you need.'
       : 'It did not send. Your words are still here, so please try again.';
   });
 })();

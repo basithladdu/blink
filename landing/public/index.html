@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://blink.wedevit.in/">
 <meta property="og:title" content="Blink: a free screenshot app for Windows">
-<meta property="og:description" content="Press Win + Shift + S, drag a box, paste. Read what it does, told by a husband in trouble.">
+<meta property="og:description" content="Press Win + Shift + S, drag a box, paste. Then drag it into WhatsApp, an email or Claude.">
 <meta property="og:image" content="https://blink.wedevit.in/card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -31,9 +31,9 @@
   </nav>
   <div class="top">
     <h1 id="h">Catch me blinking</h1>
-    <p><b>Blink is a free screenshot app for Windows.</b> Freeze the screen, drag a box, copy. Try it on these eyes.</p>
+    <p><b>Blink is a free screenshot app for Windows.</b></p>
     <a class="btn down first" href="/Blink-Setup.exe" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.800 12 15.300l4.500-4.500M4.500 19.500h15"/></svg>Download for Windows<small>Free, 2.6 MB</small></a>
-    <p class="by">Built on <a href="#credit">enquadre, by Microck</a>, who shared the code with everyone</p>
+    <p class="by">Built on <a href="#credit">enquadre</a>, the open source app by Microck</p>
   </div>
   <div class="stage" id="stage" tabindex="-1" role="group" aria-label="Screenshot area">
     <canvas id="c" aria-hidden="true"></canvas>
@@ -60,31 +60,55 @@
   <p class="small">Built on <a href="#credit">enquadre, by Microck</a>. <a href="https://github.com/basithladdu/blink" target="_blank" rel="noopener noreferrer">See the code on GitHub</a>.</p>
 </section>
 
-<section class="tell" id="story" aria-labelledby="story-h">
-  <h2 id="story-h">Everything Blink does, told by a husband in trouble</h2>
-  <p class="tell-in">Blink is a screenshot app. It takes a picture of anything on your screen, and then helps you use that picture. The couple is made up. The app is real.</p>
-  <ol class="acts-list">
-    <li><div class="scene chat" role="img" aria-label="A chat. Wife: I want a divorce. Him: what, why? Wife: You said you would do the dishes in 5 minutes. That was in March. A screenshot box is around it."><span class="who">Wife</span><span class="cut"><q>I want a divorce</q><q class="me2">what?? why</q><q>You said 5 minutes for the dishes</q><q>That was in March</q><span class="acts" aria-hidden="true"><b>Copy</b><i>Save</i><i>Edit</i><i>✕</i></span></span></div><h3>Take a screenshot</h3><p>He needs his best friend to see this before she deletes it. He presses Win + Shift + S, drags a box, and pastes it with Ctrl + V.</p></li>
-    <li><div class="scene papers" role="img" aria-label="Divorce papers with a list of reasons that runs off the page, up to reason 212"><span class="sheet"><b>Divorce papers</b><small>Reasons, page 1 of 14</small><em>1. Says “five minutes”</em><em>2. Replies “k”</em><em>3. Snores, then denies it</em><em>4. Puts the empty milk packet back in the fridge</em><em>5. “Google it” is not an answer</em><em>6. See 7 to 212</em></span></div><h3>Get a whole long page in one picture</h3><p>The papers have 212 reasons. Blink scrolls down by itself and joins everything into one tall picture.</p></li>
-    <li><div class="scene papers hide" role="img" aria-label="The first page of the divorce papers, with the phone number, email and bank card covered in black"><span class="sheet"><b>Divorce papers</b><small>About the husband</small><em>Phone <u>98480 00000</u></em><em>Email <u>hubby@example.com</u></em><em>Bank card <u>4111 1111 1111 1111</u></em><em>Excuse: “I was about to do it”</em></span></div><h3>Cover the private details</h3><p>The cousins’ group wants proof. One click covers phone numbers, emails, card numbers and passwords. Check the picture before you send it.</p></li>
-    <li><div class="scene note" role="img" aria-label="A to-do list made from her reasons, as text in a notes app"><span class="pad"><b>To do</b><em>☐ Dishes (since March)</em><em>☐ Say more than “k”</em><em>☐ Buy milk</em><em>☐ Throw the empty packet</em><i>Copied. Press Ctrl + V to paste the words.</i></span></div><h3>Copy the words out of a picture</h3><p>He copies her reasons as text, pastes them in his notes, and calls it a to-do list. It also reads QR codes, and copies tables for Excel.</p></li>
-    <li><div class="scene match" role="img" aria-label="The to-do list pinned on top of a cricket match"><span class="ground"><b>IND 187/4</b><small>19.2 overs</small></span><span class="pin2"><b>To do</b><em>☐ Dishes</em><em>☐ Milk</em></span></div><h3>Pin it on top of everything</h3><p>The list stays in front of the cricket match. You can make it see-through. The dishes, sadly, stay solid.</p></li>
-    <li><div class="scene rec" role="img" aria-label="A screen recording of a washing machine app, with the time and a Stop button"><span class="wash"><b>Washing machine</b><i class="drum"></i><small>Cotton, 40°</small></span><span class="acts stop" aria-hidden="true"><s></s>0:42<b>Stop</b><i>Pause</i></span></div><h3>Record the screen</h3><p>She shows him the washing machine app one last time. He records it as a video, with sound, so he never has to ask again. A GIF works too.</p></li>
-  </ol>
-  <div class="proof">
-    <div class="scene sink" role="img" aria-label="A clean plate and a clean glass, with the date 29 December 2026, 7:02 am"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#bfe6f7" stroke="none" d="M0 0h320v128H0z"/><path fill="#e9e6f2" stroke="none" d="M0 128h320v52H0z"/><g fill="#fff" stroke="#1c1830" stroke-width="4"><circle cx="118" cy="88" r="56"/><circle cx="118" cy="88" r="34"/><path d="M206 62h56l-7 82h-42z"/></g><path stroke="#fbb518" stroke-width="7" d="M176 28v22M165 39h22M288 34v16M280 42h16"/></svg><b>29 December 2026, 7:02 am</b></div>
-    <div>
-      <h3>Add a date that others can check</h3>
-      <p>He washed the dishes, and nobody believes him. Anyone can type a date on a picture. This one can be <a href="/check">checked on our website</a>, so he sends it to her lawyer.</p>
-      <p class="reply"><q>ok. you can stay</q><q>now do the laundry</q></p>
-    </div>
+<section class="gallery" aria-labelledby="gal">
+  <h2 id="gal">All your screenshots, in one gallery</h2>
+  <p class="keys"><kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.300 10.500 4.200v7.300H3zM11.500 4.050 21 2.700v8.800h-9.500zM3 12.500h7.500v7.300L3 18.700zM11.500 12.500H21v8.800l-9.500-1.350z"/></svg>Win</kbd><i>+</i><kbd>Shift</kbd><i>+</i><kbd>S</kbd><span class="then"><i>then</i><kbd>G</kbd></span></p>
+  <img class="open" src="/gallery.webp" width="1008" height="538" alt="The Blink gallery, open, with seven pictures under Just now, and the buttons Copy, Edit, More, Show in folder and Delete" loading="lazy">
+  <div class="pile">
+    <img src="/pile.webp" width="485" height="260" alt="Three screenshots in a pile in the corner of the screen, with the buttons Paste, Paste path, Edit, Save, Pin, Gallery, Delete and More" loading="lazy">
+    <p>Take a few screenshots in a row and they pile up in the corner. Drag the pile into Claude, WhatsApp, an email or a folder, and they all go together.</p>
   </div>
-  <h3 class="all-h">And the rest of it</h3>
-  <div class="lists">
-    <div><h4>Take</h4><p>A box, a window, a freehand shape, the full screen, all your screens, or the same area again. Several in one go, or after 3 seconds.</p></div>
-    <div><h4>Draw on it</h4><p>Arrows, boxes, text, numbers, highlighter, blur, crop, and a background behind it.</p></div>
-    <div><h4>Find it again</h4><p>Every screenshot and recording is in one gallery. Drag one, or ten together, into WhatsApp, Claude or an email. A bad one goes to the Recycle Bin with one click on Delete.</p></div>
-    <div><h4>Get it accepted</h4><p>A photo under 50 KB, one PDF, a Word guide with steps, <a href="/uses/passport-photos-on-a4">passport photos on A4</a>, a clean signature, or “Only for my bank loan” written across your ID.</p></div>
+</section>
+
+<section class="tell" id="story" aria-labelledby="story-h">
+  <h2 id="story-h">Take a screenshot, and use it anywhere</h2>
+  <div class="first-shot"><picture><source media="(max-width:620px)" srcset="/s-whatsapp.webp" width="880" height="684"><img src="/s-whatsapp-all.webp" width="1480" height="833" alt="WhatsApp on a computer, with a Blink box around the chat with Wife. Wife: I want a divorce. Him: what, why? Wife: You said 5 minutes for the dishes. Him: yes? Wife: That was in March. Him: ok, 5 more minutes. Wife: My lawyer has the papers. In the list on the left, a chat named Dishes has 212 unread messages." loading="lazy"></picture>
+    <h3>1. Drag a box</h3><p>His wife wants a divorce, on WhatsApp. He does not wash the dishes. He presses Win + Shift + S and drags a box round the chat.</p></div>
+  <div class="wide second-shot">
+    <img src="/s-twitter.webp" width="880" height="757" alt="A post by Husband in trouble: in my defence, i never said which 5 minutes. The screenshot of the chat is in the post, and it has 212 likes." loading="lazy">
+    <div><h3>2. Paste it</h3><p>He presses Ctrl + V on Twitter, and the screenshot is in his post.</p><p>He got 212 likes. All of them are from her side of the family.</p></div>
+  </div>
+  <p class="small made">The couple and their chats are made up. The screenshots were really taken with Blink.</p>
+  <h2 class="use-h">What you can do with a screenshot</h2>
+  <div class="wide">
+    <img src="/s-drag.webp" width="1320" height="743" alt="Three screenshots being dragged together from the small Blink window in the corner into a WhatsApp chat with Best friend" loading="lazy">
+    <div><h3>Drag it into anything</h3><p>Your screenshot waits in the corner. Drag it into WhatsApp, an email, Claude or a folder. If you took ten, all ten go together.</p><p>He dragged all the evidence to his best friend. His best friend said: “bro. wash the dishes.”</p></div>
+  </div>
+  <ol class="acts-list">
+    <li><img src="/s-draw.webp" width="700" height="466" alt="The Blink editor with a red box and an arrow at the line Chances left, 1" loading="lazy"><h3>Draw on it</h3><p>Put an arrow or a box on the part that matters. You can also write, highlight, blur and crop. He has one chance left, so he marked it.</p></li>
+    <li><img src="/s-hide.webp" width="700" height="466" alt="The Blink editor. The email and phone number are covered in black after pressing Hide private details" loading="lazy"><h3>Cover private details</h3><p>One click covers phone numbers, emails, card numbers and passwords. Check the picture before you send it. It cannot cover the dishes.</p></li>
+    <li><img src="/s-long.webp" width="700" height="467" alt="A page that ends with reason 212, and the small Blink window holding the whole page as one tall picture" loading="lazy"><h3>Get a whole long page in one picture</h3><p>Blink scrolls down by itself and joins everything. She wrote 212 reasons, and it got every one of them.</p></li>
+    <li><img src="/s-words.webp" width="700" height="467" alt="Words copied from a picture, pasted in a chat: What she wants. Wash the dishes, buy milk, say more than okay" loading="lazy"><h3>Copy the words out of a picture</h3><p>You get text that you can paste and change. It also reads QR codes and copies tables for Excel. Now he cannot say he lost the list.</p></li>
+    <li><img src="/s-pin.webp" width="700" height="466" alt="A small picture of the list, pinned on top of a cricket match" loading="lazy"><h3>Pin it on top of everything</h3><p>The picture stays in front while you work. You can make it see-through. This is how he watches the match and the list together.</p></li>
+    <li><img src="/s-record.webp" width="700" height="467" alt="A finished screen recording in the small Blink window, with Paste, Play and Folder" loading="lazy"><h3>Record the screen</h3><p>Make a video with sound, or a GIF. Show someone how a thing works once, and never explain it again.</p></li>
+  </ol>
+  <div class="wide">
+    <img src="/s-form.webp" width="800" height="530" alt="The Blink menu, with Make it fit a file limit and Under 50 KB chosen" loading="lazy">
+    <div><h3>Make a file that the form accepts</h3><p>Government and job forms are fussy. Blink makes a photo under 50 KB, one PDF, <a href="/uses/passport-photos-on-a4">passport photos on A4</a> or a clean signature, and it can write “Only for my bank loan” across your ID.</p></div>
+  </div>
+  <div class="ways"><h3>Take it the way you need</h3><p>A box, a window, any shape, the full screen, the same area again, a whole web page, several in one go, or after 3 seconds.</p><div><img src="/s-ways.webp" width="1563" height="60" alt="The yellow bar on the capture screen: Area or window, Freehand, Full screen, Same area, Whole web page, Long page, Copy words, Record, Several, In 3 seconds" loading="lazy"></div></div>
+  <div class="proof" id="date">
+    <div>
+      <h3>Prove the date of a screenshot</h3>
+      <p>Anyone can type a date on a picture. With Blink, the other person can check it on our website. Use it for a payment, a price, an order or a notice.</p>
+      <ol class="how">
+        <li><b>You add the date.</b> Take the screenshot, press <b>More</b>, then <b>For proof</b>, then <b>Add a date that others can check</b>.</li>
+        <li><b>Our website signs it.</b> Blink turns the picture into a code of 64 letters and numbers, and sends only that code. Our website signs the code with the time on its own clock, so changing the clock on your PC does not help. Your picture is not sent.</li>
+        <li><b>They check it.</b> Send the file as a document, not as a photo. They drop it on <a href="/check">blink.wedevit.in/check</a> and see the date. If one dot of the picture was changed, the check fails.</li>
+      </ol>
+      <p class="small">It proves that this file existed at that time and was not changed after. It does not prove that the page or chat in the picture is true.</p>
+    </div>
+    <img src="/use-date.webp" width="640" height="360" loading="lazy" alt="The check page. It says: This exact picture existed on 28 December 2026 at 20:48:25, India time. Nobody has changed the file since then.">
   </div>
 </section>
 
@@ -92,7 +116,7 @@
 <section class="me-row" id="contact" tabindex="-1" aria-labelledby="me-h">
   <img class="me" src="/basith.webp" width="560" height="700" alt="Basith, smiling, in a black hoodie">
   <div>
-    <h2 id="me-h">I’m Basith, and I make Blink</h2>
+    <h2 id="me-h">I’m Basith, and I made Blink</h2>
     <p>I run <a href="https://www.wedevit.in/" target="_blank" rel="noopener noreferrer">WEDEVIT</a>, a startup agency that builds software. Something broken, or an idea? WhatsApp is the fastest.</p>
     <ul>
       <li><a href="https://wa.me/919553321211?text=Hi%20Basith%2C%20I%20saw%20Blink." target="_blank" rel="noopener noreferrer"><img src="/logos/whatsapp.svg" width="22" height="22" alt="">WhatsApp</a></li>
@@ -146,21 +170,11 @@
   <p class="all"><a class="btn main" href="/uses">See all 23 uses, with a guide for each</a><a class="btn" href="/uses/blink-guide.pdf" download>Download the guides as one PDF</a></p>
 </section>
 
-<section class="gallery" aria-labelledby="gal">
-  <h2 id="gal">All your screenshots, in one gallery</h2>
-  <p class="keys"><kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.300 10.500 4.200v7.300H3zM11.500 4.050 21 2.700v8.800h-9.500zM3 12.500h7.500v7.300L3 18.700zM11.500 12.500H21v8.800l-9.500-1.350z"/></svg>Win</kbd><i>+</i><kbd>Shift</kbd><i>+</i><kbd>S</kbd><span class="then"><i>then</i><kbd>G</kbd></span></p>
-  <img class="open" src="/gallery.webp" width="1008" height="538" alt="The Blink gallery, open, with six pictures under Just now, and the buttons Copy, Edit, More, Show in folder and Delete" loading="lazy">
-  <div class="pile">
-    <img src="/pile.webp" width="485" height="260" alt="Three screenshots in a pile in the corner of the screen, with the buttons Paste, Paste path, Edit, Save, Pin, Gallery, Delete and More" loading="lazy">
-    <p>Take a few screenshots in a row and they pile up in the corner. Drag the pile into Claude, WhatsApp, an email or a folder, and they all go together.</p>
-  </div>
-</section>
-
 <section class="words last">
   <div class="more">
     <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="6" width="19" height="12.500" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M8 14.500h8"/></svg>Use your own keys</summary><p>Right-click Blink near the clock, press <b>Change keys</b>, then <b>Change</b>. Press the keys you want.</p></details>
     <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500 7 20h10l1-13.500M10 10.500v5.500M14 10.500v5.500"/></svg>Uninstall it</summary><p>Open Windows Settings, then Apps, then Installed apps. Find Blink and press Uninstall. Win + Shift + S opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.</p></details>
-    <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="10.500" width="15" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2"/></svg>Privacy</summary><p>The app sends nothing to us by itself. If you ask for a date that others can check, it sends the picture’s fingerprint, never the picture. If you check for updates, it asks our site for the newest version number. Your screenshots stay on your PC. This site has no cookies and no visitor tracking. The picture you catch here stays on your device. Your browser keeps one small note, only on your device, so a pop-up you have seen does not come back. If you ask for a feature, we save your words, the contact you typed and the date, only to build it and to answer you. To have it deleted, WhatsApp me.</p></details>
+    <details><summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="10.500" width="15" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2"/></svg>Privacy</summary><p>The app sends nothing to us by itself. If you ask for a date that others can check, it sends the picture’s fingerprint, never the picture. If you check for updates, it asks our site for the newest version number. Your screenshots stay on your PC. This site has no cookies and no visitor tracking. The picture you catch here stays on your device. Your browser keeps one small note, only on your device, so a pop-up you have seen does not come back. If you ask for a feature, we save your words, your email and the date, only to build it and to answer you. To have it deleted, write to me.</p></details>
     <details><summary><img src="/logos/github.svg" width="22" height="22" alt="">The code is on GitHub</summary><p>All of Blink is <a href="https://github.com/basithladdu/blink" target="_blank" rel="noopener noreferrer">open for anyone to read and change</a>, or you can <a href="/blink-source.zip" download>download it</a>.</p></details>
   </div>
 </section>
@@ -184,7 +198,7 @@
 <section class="support" id="support" tabindex="-1" aria-labelledby="support-h">
   <div>
     <h2 id="support-h">Support Blink</h2>
-    <p>Blink is free. This money goes to me, Basith. To thank Microck, <a href="https://github.com/Microck/enquadre" target="_blank" rel="noopener noreferrer">give the original enquadre a star on GitHub</a>.</p>
+    <p>Blink is free. If it saves you time, you can buy me a coffee.</p>
   </div>
   <a class="btn cof" href="https://buymeacoffee.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/buymeacoffee.svg" width="20" height="28" alt="">Buy me a coffee</a>
 </section>
@@ -196,8 +210,8 @@
       <div class="row">
         <p><label for="text">Tell me the feature you need</label>
         <textarea id="text" name="text" rows="2" required minlength="5" maxlength="1000" placeholder="I want to blur a face in one click"></textarea></p>
-        <p><label for="contact-in">Your WhatsApp, email or @name, if you want an answer</label>
-        <input id="contact-in" name="contact" maxlength="120" autocomplete="off"></p>
+        <p><label for="contact-in">Your email, so I can answer you</label>
+        <input id="contact-in" name="contact" type="email" required maxlength="120" autocomplete="email" placeholder="you@example.com"></p>
       </div>
       <p class="hp" aria-hidden="true"><label>Leave this empty<input name="site" tabindex="-1" autocomplete="off"></label></p>
       <button class="main">Send it</button>
@@ -211,12 +225,24 @@
 <footer>
   <p class="small">Snipping Tool is made by Microsoft. Blink is not connected to Microsoft. <a href="/privacy">Privacy</a></p>
 </footer>
+<dialog id="safe" aria-labelledby="safe-h">
+  <button class="x" data-close aria-label="Close">✕</button>
+  <h2 id="safe-h">Windows may say Blink is unsafe. It is safe, I promise.</h2>
+  <p>Blink is downloading now. Windows shows this blue box for new apps, because it does not know them yet.</p>
+  <ol class="warn">
+    <li><b>1. Press More info</b><img src="/s-warn-1.webp" width="560" height="524" alt="The real Windows box: Windows protected your PC, with the link More info" loading="lazy"></li>
+    <li><b>2. Press Run anyway</b><img src="/s-warn-2.webp" width="560" height="524" alt="The same box after More info, with the button Run anyway" loading="lazy"></li>
+  </ol>
+  <p>If the browser stops the file, open Downloads and choose <b>Keep</b>.</p>
+  <p>Do not just believe me. We scanned this file with Microsoft Defender and it found nothing, and all the code is open for you to check.</p>
+  <p class="go"><button class="main" data-close>OK, got it</button><a class="btn" href="https://github.com/basithladdu/blink" target="_blank" rel="noopener noreferrer"><img src="/logos/github.svg" width="22" height="22" alt="">Check the code</a></p>
+</dialog>
 <dialog id="ask" aria-labelledby="ask-h">
   <button class="x" data-close aria-label="Close">✕</button>
   <div class="give">
-    <svg class="puppy" viewBox="0 0 260 172" role="img" aria-label="Blink's face with big, wet puppy eyes, crying"><clipPath id="pup"><circle r="41"/></clipPath><g fill="none" stroke="#1c1830" stroke-width="6" stroke-linecap="round"><path d="M38 31Q62 22 88 10M222 31Q198 22 172 10"/><path class="pout" d="M113 151q8.500-12 17-6 8.500-6 17 6"/><path class="smile" d="M106 138q24 26 48 0"/></g><g transform="translate(76 74)"><g clip-path="url(#pup)"><path fill="#fff" d="M-42-42h84v84h-84z"/><circle cy="-1" r="29" fill="#1c1830"/><path class="water" fill="#8fd3f5" d="M-42 27q21-9 42 0t42 0v50h-84z"/><g class="lid"><path fill="#e88f00" d="M-42-70h84v38L-42-10z"/><path stroke="#1c1830" stroke-width="4" d="M-44-9.500 44-32.500"/></g></g><circle r="41" fill="none" stroke="#1c1830" stroke-width="5"/></g><g class="glint" fill="#fff"><circle cx="85" cy="66" r="9.500"/><circle cx="66" cy="83" r="5"/><circle cx="87" cy="86" r="3"/></g><g transform="translate(184 74) scale(-1 1)"><g clip-path="url(#pup)"><path fill="#fff" d="M-42-42h84v84h-84z"/><circle cy="-1" r="29" fill="#1c1830"/><path class="water" fill="#8fd3f5" d="M-42 27q21-9 42 0t42 0v50h-84z"/><g class="lid"><path fill="#e88f00" d="M-42-70h84v38L-42-10z"/><path stroke="#1c1830" stroke-width="4" d="M-44-9.500 44-32.500"/></g></g><circle r="41" fill="none" stroke="#1c1830" stroke-width="5"/></g><g class="glint" fill="#fff"><circle cx="193" cy="66" r="9.500"/><circle cx="174" cy="83" r="5"/><circle cx="195" cy="86" r="3"/></g><path class="tear" fill="#8fd3f5" stroke="#1c1830" stroke-width="3" d="M50 118c7 10 10 14 10 19a10 10 0 0 1-20 0c0-5 3-9 10-19z"/><path class="tear two" fill="#8fd3f5" stroke="#1c1830" stroke-width="3" d="M210 118c7 10 10 14 10 19a10 10 0 0 1-20 0c0-5 3-9 10-19z"/></svg>
+    <svg class="puppy" viewBox="0 0 260 160" role="img" aria-label="Blink's face with big puppy eyes"><clipPath id="pup"><circle r="43"/></clipPath><g fill="none" stroke="#1c1830" stroke-width="6" stroke-linecap="round"><path d="M42 24Q64 20 84 7M218 24Q196 20 176 7"/><path class="pout" d="M121 142q9-4.500 18 0"/><path class="smile" d="M110 138q20 20 40 0"/></g><g transform="translate(76 76)"><g clip-path="url(#pup)"><path fill="#fff" d="M-44-44h88v88h-88z"/><circle cy="2" r="34" fill="#1c1830"/><g class="lid"><path fill="#e88f00" d="M-46-70h92v36h-92z"/><path stroke="#1c1830" stroke-width="4" d="M-46-33h92"/></g></g><circle r="43" fill="none" stroke="#1c1830" stroke-width="5"/></g><g class="glint" fill="#fff"><circle cx="86" cy="65" r="12"/><circle cx="63" cy="90" r="6.5"/><circle cx="88" cy="94" r="3.5"/></g><g transform="translate(184 76)"><g clip-path="url(#pup)"><path fill="#fff" d="M-44-44h88v88h-88z"/><circle cy="2" r="34" fill="#1c1830"/><g class="lid"><path fill="#e88f00" d="M-46-70h92v36h-92z"/><path stroke="#1c1830" stroke-width="4" d="M-46-33h92"/></g></g><circle r="43" fill="none" stroke="#1c1830" stroke-width="5"/></g><g class="glint" fill="#fff"><circle cx="194" cy="65" r="12"/><circle cx="171" cy="90" r="6.5"/><circle cx="196" cy="94" r="3.5"/></g></svg>
     <h2 id="ask-h">Do you like Blink?</h2>
-    <p>The coffee money goes to me, Basith. It does not go to Microck, who made the <a href="https://github.com/Microck/enquadre" target="_blank" rel="noopener noreferrer">original enquadre</a>.</p>
+    <p>It is free. If it saves you time, you can buy me a coffee.</p>
     <p class="go"><a class="btn cof" href="https://buymeacoffee.com/basithladdu" target="_blank" rel="noopener noreferrer"><img src="/logos/buymeacoffee.svg" width="20" height="28" alt="">Buy me a coffee</a></p>
     <button class="later" data-close>Not now</button>
   </div>

@@ -28,7 +28,7 @@ pub(super) fn start(image: RgbaImage, screen: RECT, word: String) {
     let scale = dip_at(POINT { x: screen.left, y: screen.top }, 1000) as f32 / 1000.;
     run_worker(move || {
         let found = crate::ocr::words(&image).map(|lines| {
-            let places = crate::office::places(&lines, &word);
+            let places = crate::office::finds(&lines, &word);
             (places.into_iter().map(|place| around(place, screen, (6. * scale) as i32)).collect(), word)
         });
         *DONE.lock().unwrap() = Some(found);
@@ -66,14 +66,21 @@ pub(super) fn finished() {
         })
         .collect();
     MARKS.set((marks, Some(Instant::now())));
+    // The click on "Find it" does not count.
+    pressed();
     unsafe { SetTimer(APP.with(|app| app.borrow().tray), TIMER, 50, None) };
     let places = if places.len() == 1 { "1 place".to_owned() } else { format!("{} places", places.len()) };
     tell(&format!("Found \"{short}\" in {places}. Click anywhere to clear the frames."));
 }
 
+/// Whether one of these was pressed since the last look, however short.
+fn pressed() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_ESCAPE].map(|key| unsafe { GetAsyncKeyState(i32::from(key)) } != 0).contains(&true)
+}
+
 /// The frames go at a click, at Esc, or after a while: the screen may move on under them.
 pub(super) fn tick() {
-    let pressed = [VK_LBUTTON, VK_RBUTTON, VK_ESCAPE].iter().any(|&key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0);
+    let pressed = pressed();
     let old = MARKS.with(|marks| marks.borrow().1.is_none_or(|since| since.elapsed() > SHOWN));
     if pressed || old {
         clear();

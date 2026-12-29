@@ -775,6 +775,32 @@ fn bare(text: &str) -> String {
 
 /// Where `name` stands: one word or several in a row, whatever the capitals and commas.
 pub fn places(lines: &[Vec<Word>], name: &str) -> Vec<[f32; 4]> {
+    runs(lines, name, |word, wanted, _| word.contains(wanted))
+}
+
+/// The same for looking something up: several words must follow each other as they are written, as
+/// with Ctrl + F, so "month 3" is not found in "Month 23".
+pub fn finds(lines: &[Vec<Word>], name: &str) -> Vec<[f32; 4]> {
+    runs(lines, name, |word, wanted, (first, last)| match (first, last) {
+        (true, true) => word.contains(wanted),
+        (true, false) => word.ends_with(wanted),
+        (false, true) => word.starts_with(wanted),
+        (false, false) => word == wanted,
+    })
+}
+
+#[test]
+fn looking_up_two_words_is_not_looser_than_ctrl_f() {
+    let line = |text: &str| text.split(' ').enumerate().map(|(i, word)| Word { text: word.into(), area: [i as f32 * 50., 0., i as f32 * 50. + 40., 10.] }).collect::<Vec<_>>();
+    let count = |text: &str, name: &str| finds(&[line(text)], name).len();
+    assert_eq!(count("Month 23", "month 3"), 0);
+    assert_eq!(count("Month 31", "month 3"), 1);
+    assert_eq!(count("Invoice INV-2031", "2031"), 1);
+    assert_eq!(count("a last month 3 b", "Month 3"), 1);
+}
+
+/// Where the words of `name` follow each other; `fits` is told whether a word is the first and the last.
+fn runs(lines: &[Vec<Word>], name: &str, fits: impl Fn(&str, &str, (bool, bool)) -> bool) -> Vec<[f32; 4]> {
     let wanted: Vec<String> = name.split_whitespace().map(bare).filter(|word| !word.is_empty()).collect();
     if wanted.is_empty() {
         return Vec::new();
@@ -782,7 +808,7 @@ pub fn places(lines: &[Vec<Word>], name: &str) -> Vec<[f32; 4]> {
     let mut found = Vec::new();
     for line in rows(lines) {
         for run in line.windows(wanted.len()) {
-            if run.iter().zip(&wanted).all(|(word, wanted)| bare(&word.text).contains(wanted.as_str())) {
+            if run.iter().zip(&wanted).enumerate().all(|(i, (word, one))| fits(&bare(&word.text), one, (i == 0, i + 1 == wanted.len()))) {
                 found.push(run.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |all, word| {
                     let a = word.area;
                     [all[0].min(a[0]), all[1].min(a[1]), all[2].max(a[2]), all[3].max(a[3])]

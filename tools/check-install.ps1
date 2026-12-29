@@ -118,13 +118,17 @@ $new = @(New-Shots); "wide: $($new.Count) $($new | ForEach-Object { Size $_ })";
 $wide = if ($new.Count -eq 1) { [int]((Size $new[0]) -split 'x')[0] } else { 0 }
 # 24 columns are 2314 dots wide.
 Check 'a wide sheet became one picture' ($wide -gt 2250 -and $wide -lt 2360)
-# Find a word: Ctrl + F on the capture screen. "Month 3" is on the sheet once.
-& $try do key:44 need:Blink wait:400 key:17+70 wait:1500 "shot:$Shots\5k-ask.png" "front:Find a word on the screen" key:77 key:79 key:78 key:84 key:72 key:32 key:51 key:13 wait:5000 "shot:$Shots\5k-found.png" click:900,700 wait:700 "shot:$Shots\5k-gone.png"
+# Find a word: Ctrl + F on the capture screen. "Month 23" is on the sheet once.
+& $try do key:44 need:Blink wait:400 key:17+70 wait:1500 "shot:$Shots\5k-ask.png" "front:Find a word on the screen" key:77 key:79 key:78 key:84 key:72 key:32 key:50 key:51 key:13 wait:5000 "shot:$Shots\5k-found.png" click:900,100 wait:700 "shot:$Shots\5k-gone.png"
+$frame = { param($file) $b = [Drawing.Bitmap]::FromFile($file); $n = 0; for ($x = 152; $x -lt 848; $x++) { for ($y = 152; $y -lt 545; $y++) { $p = $b.GetPixel($x, $y); if ($p.R -eq 255 -and $p.G -eq 184 -and $p.B -eq 28) { $n++ } } }; $b.Dispose(); $n }
+$there = & $frame "$Shots\5k-found.png"; $gone = & $frame "$Shots\5k-gone.png"; "frame dots: $there, after a click: $gone"
+Check 'a word on the screen got a frame, and a click took it away' ($there -gt 60 -and $gone -eq 0)
 Stop-Process $show -Force -EA 0
 # What the clipboard says about size, for Outlook and Word.
 $dots = powershell -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; `$d = [Windows.Forms.Clipboard]::GetDataObject(); `$s = `$d.GetData('DeviceIndependentBitmap'); if (`$s) { `$b = `$s.ToArray(); [BitConverter]::ToInt32(`$b, 24) }"
 "dots a metre on the clipboard: $dots"
-$script:had | Out-Null; Get-ChildItem $pictures | Sort-Object LastWriteTime | Select-Object -Skip 2 | Remove-Item
+& $try do click:986,518 wait:800
+Get-ChildItem $pictures | Sort-Object LastWriteTime | Select-Object -Skip 2 | Remove-Item
 
 # Paste it, and don't keep the file: the last choice under More.
 $log = Join-Path $Shots 'pasted.txt'; $box = Start-Process $try -ArgumentList 'target', $log -PassThru; Start-Sleep 3

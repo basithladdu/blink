@@ -26,6 +26,8 @@ fn around([l, t, r, b]: [f32; 4], screen: RECT, gap: i32) -> RECT {
 pub(super) fn start(image: RgbaImage, screen: RECT, word: String) {
     let tray = APP.with(|app| app.borrow().tray) as usize;
     let scale = dip_at(POINT { x: screen.left, y: screen.top }, 1000) as f32 / 1000.;
+    // Reading a big screen takes a moment.
+    tell("Looking...");
     run_worker(move || {
         let found = crate::ocr::words(&image).map(|lines| {
             let places = crate::office::finds(&lines, &word);

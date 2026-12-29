@@ -27,7 +27,8 @@ unsafe fn find<T: Copy>(library: PCWSTR, name: windows_sys::core::PCSTR) -> Opti
     }
 }
 
-/// Makes Media Foundation ready on this thread.
+/// Makes Media Foundation ready on this thread. Never the one with the windows: dragging a picture
+/// out needs it in the other mode.
 fn begin() -> Option<()> {
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);

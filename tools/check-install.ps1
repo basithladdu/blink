@@ -136,6 +136,12 @@ Check 'a wide sheet became one picture' ($wide -gt 2250 -and $wide -lt 2360)
 & $try do key:44 need:Blink wait:400 key:17+70 wait:1500 "shot:$Shots\5k-ask.png" "front:Find a word on the screen" key:77 key:79 key:78 key:84 key:72 key:32 key:50 key:51 key:13 wait:5000 "shot:$Shots\5k-found.png" click:900,100 wait:700 "shot:$Shots\5k-gone.png"
 $frame = { param($file) $b = [Drawing.Bitmap]::FromFile($file); $n = 0; for ($x = 152; $x -lt 848; $x++) { for ($y = 152; $y -lt 545; $y++) { $p = $b.GetPixel($x, $y); if ($p.R -eq 255 -and $p.G -eq 184 -and $p.B -eq 28) { $n++ } } }; $b.Dispose(); $n }
 $there = & $frame "$Shots\5k-found.png"; $gone = & $frame "$Shots\5k-gone.png"; "frame dots: $there, after a click: $gone"
+# Four times more: it must answer every time. A slow answer is seen in the second picture.
+$answers = 1..4 | ForEach-Object {
+  & $try do wait:1500 key:44 need:Blink wait:400 key:17+70 wait:1500 "front:Find a word on the screen" key:77 key:79 key:78 key:84 key:72 key:32 key:50 key:51 key:13 wait:700 "shot:$Shots\5k-soon$_.png" wait:4300 "shot:$Shots\5k-again$_.png" wait:5000 "shot:$Shots\5k-late$_.png" click:900,100 wait:700 | Out-Null
+  $n = & $frame "$Shots\5k-again$_.png"; "frame dots, time $($_ + 1): $n, later: $(& $frame "$Shots\5k-late$_.png")" | Out-Host; $n
+}
+Check 'the word was found every time' (@($answers | Where-Object { $_ -gt 60 }).Count -eq 4)
 Check 'a word on the screen got a frame, and a click took it away' ($there -gt 60 -and $gone -eq 0)
 Stop-Process $show -Force -EA 0
 # What the clipboard says about size, for Outlook and Word.
@@ -150,6 +156,10 @@ $before = @(Get-ChildItem $pictures).Count
 & $try do click:200,200 wait:500 "shot:$Shots\6a-box.png" key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2000 click:978,684 wait:900 key:38 wait:300 "shot:$Shots\6a-menu.png" key:13 wait:2500 "shot:$Shots\6a-pasted.png"
 Get-Content $log -EA 0
 Check 'pasted without keeping the file' ((Test-Path $log) -and (Get-Content $log -Raw) -match 'pictures=1' -and @(Get-ChildItem $pictures).Count -eq $before)
+# Drag a picture from the corner into another program, after a recording was cut.
+& $try do key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2500 "under:800,250,Blink paste test" pull:750,583,800,250 wait:1500 "shot:$Shots\6a-dragged.png"
+Get-Content $log -EA 0 | Select-String dropped
+Check 'a picture was dragged into another program' ((Get-Content $log -Raw) -match 'dropped: .*\.png')
 Stop-Process $box -Force -EA 0
 
 # Pictures with words in them, and one that is 40 days old.

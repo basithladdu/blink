@@ -45,7 +45,9 @@ pub(super) fn open(path: PathBuf, target: HWND) {
         return tell("Still cutting the last one. Try again in a moment.");
     }
     close();
-    let long = Reel::open(&path).map_or(0, |reel| reel.long());
+    // Not on this thread: reading a video puts a thread in a mode in which nothing can be dragged out of Blink.
+    let file = path.clone();
+    let long = std::thread::spawn(move || Reel::open(&file).map_or(0, |reel| reel.long())).join().unwrap_or(0);
     if long < 2 * LEAST {
         return tell(if long == 0 { "Could not open the recording." } else { "This recording is too short to cut." });
     }

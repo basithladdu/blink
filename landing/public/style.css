@@ -358,3 +358,4 @@ button{line-height:1.2}
 @media (max-width:900px){.acts-list{grid-template-columns:repeat(2,minmax(0,1fr))}.wide,.wide.second-shot,.acts-list+.wide{grid-template-columns:minmax(0,1fr);gap:14px}}
 @media (max-width:760px){.proof{grid-template-columns:minmax(0,1fr);padding:16px}}
 @media (max-width:620px){.acts-list{grid-template-columns:minmax(0,1fr)}.tell{padding:34px 16px 28px}.made{margin-bottom:36px}.tell p{line-height:1.45}}
+.find{max-width:36em;margin:26px auto 0;text-align:center;font-weight:600}

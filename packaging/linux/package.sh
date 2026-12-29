@@ -9,6 +9,8 @@ version=$1 binary=$(realpath "$2") out=$(realpath -m "$3")
 root=$(cd "$(dirname "$0")/../.." && pwd)
 id=in.wedevit.blink name=Blink-$version-linux-x64
 temp=$(mktemp -d); trap 'rm -r "$temp"' EXIT; mkdir -p "$out"
+# Everybody may read and start it, whatever the build machine's folders say.
+open() { chmod -R u=rwX,go=rX "$@"; }
 
 # What an installed Blink is made of.
 tree=$temp/tree
@@ -22,7 +24,7 @@ appstreamcli validate --no-net "$tree/usr/share/metainfo/$id.metainfo.xml"
 
 # A folder to unpack anywhere.
 mkdir "$temp/$name"; cp "$tree/usr/bin/blink" "$root/LICENSE" "$temp/$name/"; cp -r "$tree/usr/share" "$temp/$name/"
-tar -cJf "$out/$name.tar.xz" -C "$temp" "$name"
+open "$temp/$name"; tar -cJf "$out/$name.tar.xz" -C "$temp" "$name"
 
 # Debian and Ubuntu. "blink" is another program there, so the package has a longer name.
 deb=$temp/deb; mkdir -p "$deb/debian" "$deb/root/DEBIAN"; cp -r "$tree/." "$deb/root/"
@@ -42,7 +44,7 @@ Homepage: https://blink.wedevit.in
 Description: Capture, mark up and share screenshots
  A light screenshot app that lives in the tray. Built on enquadre, by Microck.
 C
-find "$deb/root" -type d -exec chmod 755 {} +
+open "$deb/root"
 dpkg-deb --root-owner-group -Zxz --build "$deb/root" "$out/$name.deb" > /dev/null
 
 # Fedora and openSUSE. rpmbuild finds the libraries it needs by itself.
@@ -62,6 +64,7 @@ Recommends: mesa-vulkan-drivers, xclip, libnotify, tesseract
 A light screenshot app that lives in the tray. Built on enquadre, by Microck.
 %install
 cp -r $tree/. %{buildroot}/
+chmod -R u=rwX,go=rX %{buildroot}
 %files
 /usr/bin/blink
 /usr/share/applications/$id.desktop
@@ -80,5 +83,7 @@ download https://github.com/AppImage/type2-runtime/releases/download/20251108/ru
 chmod +x appimagetool
 app=Blink.AppDir; cp -r tree "$app"; ln -s usr/bin/blink "$app/AppRun"; cp "$root/LICENSE" "$app/"
 ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"; ln -s "usr/share/icons/hicolor/scalable/apps/$id.svg" "$app/$id.svg"; ln -s "$id.svg" "$app/.DirIcon"
+open "$app"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream --comp zstd --runtime-file runtime "$app" "$out/$name.AppImage" > appimage.log 2>&1 || { cat appimage.log; exit 1; }
+chmod 644 "$out/$name".*; chmod 755 "$out/$name.AppImage"
 cd "$out"; sha256sum "$name".*; ls -l

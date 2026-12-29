@@ -125,7 +125,7 @@ fn menu(hwnd: HWND) {
         AppendMenuW(menu, MF_STRING, THROUGH, w!("Let clicks go through it"));
         AppendMenuW(menu, MF_STRING, COPY, w!("Copy"));
         AppendMenuW(menu, MF_STRING, CLOSE, w!("Close"));
-        SetForegroundWindow(hwnd);
+        front_for_menu(hwnd);
         let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, 0, hwnd, null());
         DestroyMenu(menu);
         if IsWindow(previous) != 0 {

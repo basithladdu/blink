@@ -130,7 +130,7 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
         }
         let mut at = POINT::default();
         GetCursorPos(&mut at);
-        SetForegroundWindow(owner);
+        front_for_menu(owner);
         let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, at.x, at.y, 0, owner, null());
         DestroyMenu(menu);
         PostMessageW(owner, WM_NULL, 0, 0);

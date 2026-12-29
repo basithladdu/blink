@@ -214,6 +214,20 @@ unsafe fn window(kind: usize, title: PCWSTR, style: u32, ex: u32, bounds: RECT) 
     }
 }
 
+/// Brings `hwnd` to the front before its menu opens. Without that a menu gets no keys, and a click
+/// elsewhere does not close it. Windows may refuse a program it does not count as in use; an input
+/// that does nothing makes it count.
+pub(crate) unsafe fn front_for_menu(hwnd: HWND) {
+    unsafe {
+        SetForegroundWindow(hwnd);
+        if GetForegroundWindow() != hwnd {
+            let nothing = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+            SendInput(1, &nothing, size_of::<INPUT>() as i32);
+            SetForegroundWindow(hwnd);
+        }
+    }
+}
+
 unsafe fn activate(hwnd: HWND) {
     unsafe {
         let activation = crate::debug::span("win.activate");

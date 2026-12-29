@@ -588,7 +588,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
         SetMenuDefaultItem(popup, CAPTURE as u32, 0);
         let mut point = POINT::default();
         GetCursorPos(&mut point);
-        SetForegroundWindow(hwnd);
+        front_for_menu(hwnd);
         let choice = TrackPopupMenu(
             popup,
             TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,

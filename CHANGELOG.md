@@ -4,6 +4,10 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.7.1, 29 December 2026
+
+- Blink’s puppy eyes no longer cry.
+
 ### 0.7.0, 29 December 2026
 
 - Record with sound: what the PC plays, your microphone, or both. Both are off until you switch them on, on the bar before you record.

@@ -36,6 +36,10 @@ pub(crate) enum Task {
     Text,
     Payment,
     Fingerprint,
+    /// Paste the picture and move its file to the Recycle Bin.
+    Once,
+    /// A smaller copy of a GIF.
+    Smaller(usize),
 }
 
 /// What came out: files, or words for the clipboard, and what to tell the person.
@@ -54,16 +58,19 @@ const LIMITS: [(usize, &str); 7] = [
     (20_000, "20 KB"), (50_000, "50 KB"), (100_000, "100 KB"), (200_000, "200 KB"), (500_000, "500 KB"), (1_000_000, "1 MB"), (2_000_000, "2 MB"),
 ];
 
+/// What GitHub, Discord and most mail take.
+const GIF_LIMITS: [(usize, &str); 4] = [(2_000_000, "2 MB"), (5_000_000, "5 MB"), (10_000_000, "10 MB"), (25_000_000, "25 MB")];
+
 fn limit_name(limit: usize) -> &'static str {
     LIMITS.iter().find(|known| known.0 == limit).map_or("the limit", |known| known.1)
 }
 
 /// Shows the menu at the pointer and asks for what the choice still needs. It runs its own
 /// message loop, so nothing of the app may be borrowed.
-pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
+pub(crate) fn ask(owner: HWND, count: usize, corner: bool) -> Option<Task> {
     const PDF: usize = 20;
     const FIRST: usize = 40;
-    let groups: [(&str, Vec<(Task, &str)>); 5] = [
+    let mut groups: [(&str, Vec<(Task, &str)>); 5] = [
         ("For a form or an office", vec![
             (Task::Size(0, 0), "Set the exact size..."),
             (Task::Signature, "Clean up a signature"),
@@ -98,6 +105,10 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
             (Task::Cut, "Cut a long page for WhatsApp"),
         ]),
     ];
+    // Only the corner knows where a paste goes, and a pile is pasted as files.
+    if corner && count == 1 {
+        groups[4].1.push((Task::Once, "Paste it, and don't keep the file"));
+    }
     let choice = unsafe {
         let menu = CreatePopupMenu();
         let (fit, pdf) = (CreatePopupMenu(), CreatePopupMenu());
@@ -155,6 +166,23 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
         Task::Seal if !agreed(owner) => return None,
         task => task,
     })
+}
+
+/// The menu for a GIF: how small it must be.
+fn ask_gif(owner: HWND) -> Option<Task> {
+    unsafe {
+        let menu = CreatePopupMenu();
+        for (i, (_, name)) in GIF_LIMITS.iter().enumerate() {
+            AppendMenuW(menu, MF_STRING, 1 + i, text16(&format!("Make this GIF under {name}")).as_ptr());
+        }
+        let mut at = POINT::default();
+        GetCursorPos(&mut at);
+        front_for_menu(owner);
+        let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, at.x, at.y, 0, owner, null());
+        DestroyMenu(menu);
+        PostMessageW(owner, WM_NULL, 0, 0);
+        GIF_LIMITS.get((choice as usize).checked_sub(1)?).map(|limit| Task::Smaller(limit.0))
+    }
 }
 
 /// The first time, says what is sent.
@@ -402,6 +430,12 @@ fn several(count: usize, one: &str) -> String {
 /// not for a window's own thread.
 pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result<Made, String> {
     let Some(first) = files.first() else { return Err("Pick a picture first.".into()) };
+    if let Task::Smaller(limit) = task {
+        let name = GIF_LIMITS.iter().find(|known| known.0 == *limit).map_or("the limit", |known| known.1);
+        let (gif, first_look, w, h) = rec::smaller(first, *limit)?;
+        let say = format!("Now {}, {w} x {h}. Paste it or drag it.", weight(gif.len()));
+        return Ok(Made { files: vec![write(first, &format!("under {name}"), "gif", &gif)?], text: None, say, small: Some(first_look), paper: true });
+    }
     if files.iter().any(|file| is_film(file)) {
         return Err("This works on pictures, not on recordings.".into());
     }
@@ -633,7 +667,7 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
                 many => words(many.join("\r\n"), None, format!("Copied {} payment numbers. Check them in your bank.", many.len())),
             }
         }
-        Task::Fingerprint => unreachable!("done above"),
+        Task::Fingerprint | Task::Once | Task::Smaller(_) => unreachable!("done above"),
     }
 }
 
@@ -678,12 +712,16 @@ static DONE: Mutex<Vec<Done>> = Mutex::new(Vec::new());
 pub(super) fn start(files: Vec<PathBuf>, windows: Vec<String>, target: HWND) {
     let tray = APP.with(|app| app.borrow().tray);
     let before = unsafe { GetForegroundWindow() };
-    let task = ask(tray, files.len());
+    let gif = files.first().is_some_and(|file| is_film(file));
+    let task = if gif { ask_gif(tray) } else { ask(tray, files.len(), true) };
     // The box being typed in gets the keyboard back, ready for the paste.
     if unsafe { IsWindow(before) } != 0 {
         unsafe { SetForegroundWindow(before) };
     }
     let Some(task) = task else { return };
+    if task == Task::Once {
+        return thumb::paste_once();
+    }
     tell("Working on it...");
     let (tray, target) = (tray as usize, target as usize);
     run_worker(move || {

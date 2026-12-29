@@ -538,6 +538,56 @@ pub(crate) fn recycle(hwnd: HWND, paths: &[PathBuf]) -> bool {
     unsafe { SHFileOperationW(&mut operation) == 0 && operation.fAnyOperationsAborted == 0 }
 }
 
+/// When the gallery was last cleared of old screenshots.
+static TIDIED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Once a day, if the person switched it on, moves old screenshots to the Recycle Bin.
+fn tidy() {
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    if !settings::load().tidy {
+        return;
+    }
+    let mut last = TIDIED.lock().unwrap();
+    if last.is_some_and(|last| last.elapsed() < DAY) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    run_worker(|| {
+        let old = old_ones(&settings::gallery_folder(), DAY * 30);
+        if !old.is_empty() && !recycle(null_mut(), &old) {
+            eprintln!("old screenshots could not be moved");
+        }
+    });
+}
+
+/// Screenshots Blink made that are older than `age`. What the person put there under another
+/// name stays, and so do recordings and documents.
+fn old_ones(folder: &std::path::Path, age: std::time::Duration) -> Vec<PathBuf> {
+    let old = |entry: &std::fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        name.starts_with("blink_")
+            && [".png", ".jpg", ".webp"].iter().any(|ext| name.ends_with(ext))
+            && entry.metadata().is_ok_and(|about| {
+                about.is_file() && about.modified().is_ok_and(|then| then.elapsed().is_ok_and(|gone| gone > age))
+            })
+    };
+    std::fs::read_dir(folder).into_iter().flatten().flatten().filter(old).map(|entry| entry.path()).collect()
+}
+
+#[test]
+fn only_old_screenshots_are_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = 24 * 60 * 60;
+    for (name, days) in [("Blink_a.png", 31), ("Blink_b.png", 29), ("mine.png", 90), ("Blink_c.mp4", 90), ("Blink_d on A4.pdf", 90), ("Blink_e.JPG", 40)] {
+        let file = std::fs::File::create(dir.path().join(name)).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * day)).unwrap();
+    }
+    let mut old: Vec<_> = old_ones(dir.path(), std::time::Duration::from_secs(30 * day))
+        .iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    old.sort();
+    assert_eq!(old, ["Blink_a.png", "Blink_e.JPG"]);
+}
+
 /// Opens a picture in the editor, in a process of its own.
 pub(crate) fn edit_file(path: &std::path::Path) -> bool {
     spawn_editor(path.as_os_str()).is_some()
@@ -611,6 +661,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 SETTINGS_SAVED => {
                     refresh_capture_settings();
                     take_keys(APP.with(|app| app.borrow().capture_settings.takeover));
+                    tidy();
                     return 0;
                 }
                 SETTINGS_CLOSED => {

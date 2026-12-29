@@ -562,6 +562,8 @@ pub enum ThumbKind {
     #[default]
     Shot,
     Film,
+    /// A recording that can be made smaller.
+    Gif,
     /// A picture made from a screenshot, and a document made from some.
     Made,
     Paper,
@@ -574,9 +576,9 @@ const THUMB_PARTS: [(ThumbPart, (&str, f32)); 8] = [
 ];
 /// The buttons after a recording.
 #[cfg(windows)]
-const FILM_PARTS: [(ThumbPart, (&str, f32)); 6] = [
+const FILM_PARTS: [(ThumbPart, (&str, f32)); 7] = [
     (ThumbPart::Paste, PASTE), (ThumbPart::PastePath, PASTE_PATH), (ThumbPart::Play, PLAY),
-    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE),
+    (ThumbPart::Folder, FOLDER), (ThumbPart::Gallery, GALLERY), (ThumbPart::Delete, DELETE), (ThumbPart::More, MORE),
 ];
 #[cfg(windows)]
 const MADE_PARTS: [(ThumbPart, (&str, f32)); 7] = [
@@ -587,7 +589,8 @@ const MADE_PARTS: [(ThumbPart, (&str, f32)); 7] = [
 fn thumb_parts(kind: ThumbKind) -> &'static [(ThumbPart, (&'static str, f32))] {
     match kind {
         ThumbKind::Shot => &THUMB_PARTS,
-        ThumbKind::Film => &FILM_PARTS,
+        ThumbKind::Film => &FILM_PARTS[..6],
+        ThumbKind::Gif => &FILM_PARTS,
         ThumbKind::Made => &MADE_PARTS,
         // Nothing more to do to a document.
         ThumbKind::Paper => &MADE_PARTS[..6],
@@ -607,7 +610,7 @@ const THUMB_ROW: f32 = 172.;
 #[cfg(windows)]
 pub fn thumb_size() -> (f32, f32) {
     // Wide enough for every row of buttons.
-    let wide = [ThumbKind::Shot, ThumbKind::Film, ThumbKind::Made].map(|kind| {
+    let wide = [ThumbKind::Shot, ThumbKind::Gif, ThumbKind::Made].map(|kind| {
         let (x, w) = *row_spans(&thumb_parts(kind).iter().map(|p| p.1).collect::<Vec<_>>(), THUMB_PAD).last().unwrap();
         x + w + BAR_PAD
     });
@@ -696,7 +699,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, kind: ThumbK
     let inset = out.inset;
     let px = |v: f32| (v * scale) as i32 + inset;
     over(&mut out, &cross, px(w - 32.), px(12.));
-    if kind == ThumbKind::Film {
+    if matches!(kind, ThumbKind::Film | ThumbKind::Gif) {
         let mark = play_mark(scale);
         over(&mut out, &mark, px(w / 2.) - mark.width as i32 / 2, px(THUMB_BOX.1 + THUMB_BOX.2 / 2.) - mark.height as i32 / 2);
     }
@@ -1219,7 +1222,7 @@ mod tests {
             }
             assert_eq!(thumb_part(scale, ThumbKind::Paper, (w + 1, 12)), None);
             // Every kind can be thrown away from its own row.
-            for kind in [ThumbKind::Shot, ThumbKind::Film, ThumbKind::Made, ThumbKind::Paper] {
+            for kind in [ThumbKind::Shot, ThumbKind::Film, ThumbKind::Gif, ThumbKind::Made, ThumbKind::Paper] {
                 let parts = thumb_parts(kind);
                 let at = parts.iter().position(|part| part.0 == ThumbPart::Delete).unwrap();
                 let (x, wide) = row_spans(&parts.iter().map(|part| part.1).collect::<Vec<_>>(), THUMB_PAD)[at];

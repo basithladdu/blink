@@ -725,7 +725,7 @@ fn film_gif(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
     // Choosing colours is slow, so it has a thread of its own; an empty picture ends it.
     let (send, pictures) = mpsc::sync_channel::<(Vec<u8>, Duration)>(2);
     let path = path.to_owned();
-    let writer = std::thread::spawn(move || write_gif(&path, w, h, pictures.into_iter()));
+    let writer = std::thread::spawn(move || write_gif(std::io::BufWriter::new(std::fs::File::create(path)?), w, h, GIF_SIDE, pictures.into_iter()));
     let mut start = Instant::now();
     let _ = send.send((last.clone(), Duration::ZERO));
     let mut n = 0;
@@ -749,11 +749,10 @@ fn film_gif(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
     Ok(first)
 }
 
-/// Writes `pictures` (BGRA and when each was seen) as a GIF that plays for ever.
-fn write_gif(path: &Path, w: u32, h: u32, pictures: impl Iterator<Item = (Vec<u8>, Duration)>) -> Result<(), gif::EncodingError> {
-    let fit = (GIF_SIDE as f32 / w.max(h) as f32).min(1.);
+/// Writes `pictures` (BGRA and when each was seen) as a GIF that plays for ever, at most `side` long.
+fn write_gif(file: impl std::io::Write, w: u32, h: u32, side: u32, pictures: impl Iterator<Item = (Vec<u8>, Duration)>) -> Result<(), gif::EncodingError> {
+    let fit = (side as f32 / w.max(h) as f32).min(1.);
     let (gw, gh) = (((w as f32 * fit) as u32).max(1), ((h as f32 * fit) as u32).max(1));
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut out = gif::Encoder::new(file, gw as u16, gh as u16, &[])?;
     out.set_repeat(gif::Repeat::Infinite)?;
     let mut shown: Option<RgbaImage> = None;
@@ -781,6 +780,92 @@ fn write_gif(path: &Path, w: u32, h: u32, pictures: impl Iterator<Item = (Vec<u8
         }
     }
     Ok(())
+}
+
+/// The whole pictures of a GIF Blink made, as BGRA with when each is shown, at least `step`
+/// apart. Ends with an empty one that says how long it all takes.
+struct Frames {
+    read: gif::Decoder<std::io::BufReader<std::fs::File>>,
+    screen: Vec<u8>,
+    at: Duration,
+    /// When the next picture may be given; what changes before that goes out with it.
+    next: Duration,
+    step: Duration,
+    /// A look not given yet, and when it began.
+    held: Option<Duration>,
+    ended: bool,
+}
+
+impl Frames {
+    fn open(path: &Path, step: Duration) -> Option<Self> {
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let read = options.read_info(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
+        let screen = vec![0u8; usize::from(read.width()) * usize::from(read.height()) * 4];
+        Some(Self { read, screen, at: Duration::ZERO, next: Duration::ZERO, step, held: None, ended: false })
+    }
+}
+
+impl Iterator for Frames {
+    type Item = (Vec<u8>, Duration);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.ended {
+            return None;
+        }
+        let wide = usize::from(self.read.width());
+        while let Ok(Some(frame)) = self.read.read_next_frame() {
+            let (left, top, across) = (usize::from(frame.left), usize::from(frame.top), usize::from(frame.width).max(1));
+            for (i, &[r, g, b, a]) in frame.buffer.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (left + i % across, top + i / across);
+                if a != 0 && x < wide && let Some(spot) = self.screen.get_mut((y * wide + x) * 4..(y * wide + x) * 4 + 4) {
+                    spot.copy_from_slice(&[b, g, r, 255]);
+                }
+            }
+            let at = self.at;
+            self.at += Duration::from_millis(u64::from(frame.delay) * 10);
+            if at >= self.next {
+                self.next = at + self.step;
+                self.held = None;
+                return Some((self.screen.clone(), at));
+            }
+            self.held = Some(at);
+        }
+        // The last look counts, even when it came too soon after the one before.
+        if let Some(at) = self.held.take() {
+            return Some((self.screen.clone(), at));
+        }
+        self.ended = true;
+        Some((Vec::new(), self.at))
+    }
+}
+
+/// A copy of a GIF under `limit` bytes: fewer pictures a second first, then smaller ones. Gives
+/// the file, its first picture and its size.
+pub(super) fn smaller(path: &Path, limit: usize) -> Result<(Vec<u8>, RgbaImage, u32, u32), String> {
+    const OPEN: &str = "Could not open the GIF.";
+    let now = std::fs::metadata(path).map_err(|_| OPEN)?.len() as usize;
+    if now < limit {
+        return Err(format!("This GIF is already smaller: {:.1} MB.", now as f64 / 1e6));
+    }
+    let first = Frames::open(path, Duration::ZERO).ok_or(OPEN)?;
+    let (w, h) = (u32::from(first.read.width()), u32::from(first.read.height()));
+    let small = first.into_iter().next().filter(|look| !look.0.is_empty()).map(|look| picture(&look.0, w, h)).ok_or(OPEN)?;
+    let mut side = w.max(h) as f64;
+    for step in [200, 200, 250, 250, 300, 300, 300] {
+        let mut made = Vec::new();
+        write_gif(&mut made, w, h, side as u32, Frames::open(path, Duration::from_millis(step)).ok_or(OPEN)?).map_err(|_| OPEN)?;
+        if made.len() < limit {
+            let fit = (side / w.max(h) as f64).min(1.);
+            return Ok((made, small, ((w as f64 * fit) as u32).max(1), ((h as f64 * fit) as u32).max(1)));
+        }
+        // The size goes with the area.
+        side *= (limit as f64 / made.len() as f64).sqrt().min(0.95) * 0.95;
+        if side < 200. {
+            break;
+        }
+    }
+    Err("This recording is too long for that size. Pick a bigger one, or record a shorter part.".into())
 }
 
 /// Only the part of `now` that differs from `before`, with what stayed the same left clear.
@@ -919,7 +1004,16 @@ mod tests {
         // Nothing moved here: no picture of its own.
         times.push((seen[4].clone(), Duration::from_millis(400)));
         times.push((Vec::new(), Duration::from_millis(1000)));
-        write_gif(&path, w, h, times.into_iter()).unwrap();
+        write_gif(std::fs::File::create(&path).unwrap(), w, h, GIF_SIDE, times.into_iter()).unwrap();
+        // Read again, it gives the same pictures at the same times.
+        let again: Vec<_> = Frames::open(&path, Duration::ZERO).unwrap().collect();
+        assert_eq!(again.len(), 6);
+        assert!((0..5).all(|i| picture(&again[i].0, w, h) == picture(&seen[i], w, h)));
+        assert_eq!((again[1].1, again[5].0.len(), again[5].1), (Duration::from_millis(80), 0, Duration::from_millis(1000)));
+        // Further apart there are fewer, but the last look and the length stay.
+        let fewer: Vec<_> = Frames::open(&path, Duration::from_millis(200)).unwrap().collect();
+        assert!(fewer.len() < 6 && fewer.last().unwrap().1 == Duration::from_millis(1000));
+        assert!(picture(&fewer[fewer.len() - 2].0, w, h) == picture(&seen[4], w, h));
 
         let mut options = gif::DecodeOptions::new();
         options.set_color_output(gif::ColorOutput::RGBA);
@@ -938,6 +1032,27 @@ mod tests {
             long += frame.delay;
         }
         assert_eq!((count, long), (5, 100));
+    }
+
+    #[test]
+    fn a_gif_is_made_to_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.gif");
+        let (w, h) = (480, 300);
+        // Noise, which hardly packs.
+        let mut seed = 7u32;
+        let mut noise = || (0..w * h).flat_map(|_| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); let v = (seed >> 16) as u8; [v, v / 2, 255 - v, 255] }).collect::<Vec<u8>>();
+        let mut pictures: Vec<_> = (0..12).map(|i| (noise(), Duration::from_millis(100 * i))).collect();
+        pictures.push((Vec::new(), Duration::from_millis(1200)));
+        write_gif(std::fs::File::create(&path).unwrap(), w, h, GIF_SIDE, pictures.into_iter()).unwrap();
+        let before = std::fs::metadata(&path).unwrap().len() as usize;
+        let (made, look, gw, gh) = smaller(&path, before / 6).unwrap();
+        assert!(made.len() < before / 6 && gw < w && gh < h, "{before} {} {gw}x{gh}", made.len());
+        assert_eq!(look.dimensions(), (w, h));
+        let small = dir.path().join("small.gif");
+        std::fs::write(&small, &made).unwrap();
+        assert_eq!(Frames::open(&small, Duration::ZERO).unwrap().last().unwrap().1, Duration::from_millis(1200));
+        assert!(smaller(&path, before + 1).is_err() && smaller(&path, 900).is_err());
     }
 
     /// Writes a real MP4 with Windows' encoder. Left out where there is none, as on N editions.

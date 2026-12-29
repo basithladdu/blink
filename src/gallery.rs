@@ -30,6 +30,54 @@ struct Gallery {
     say: gpui::SharedString,
     /// The groups on screen, to notice when time moves a picture into the next one.
     groups: Vec<(&'static str, usize)>,
+    /// Everything in the folder; `shots` are the ones that match `query`.
+    folder: Vec<(SystemTime, PathBuf)>,
+    /// What the person typed to find a screenshot.
+    query: String,
+    /// What each picture says in small letters, and the second it was last changed. Read once,
+    /// on this PC, when something is looked for.
+    words: Words,
+    reading: bool,
+    /// Windows cannot read words here.
+    unreadable: bool,
+}
+
+type Words = std::collections::HashMap<PathBuf, (u64, String)>;
+
+fn second(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn words_file() -> PathBuf {
+    settings::dir().join("words.txt")
+}
+
+/// One picture a line: when it was changed, its path, its words.
+fn load_words(text: &str) -> Words {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            Some((PathBuf::from(parts.nth(1)?), (line.split('\t').next()?.parse().ok()?, parts.next()?.to_owned())))
+        })
+        .collect()
+}
+
+fn format_words(words: &Words) -> String {
+    words.iter().map(|(path, (time, text))| format!("{time}\t{}\t{text}\n", path.display())).collect()
+}
+
+/// What a picture says, on one line. Nothing when it cannot be opened or is too big to read.
+fn read_words(path: &Path) -> Result<String, String> {
+    let huge = image::image_dimensions(path).is_ok_and(|(w, h)| u64::from(w) * u64::from(h) > 60_000_000);
+    let Some(image) = (!huge).then(|| image::open(path).ok()).flatten() else { return Ok(String::new()) };
+    let text = crate::ocr::recognize(&image.into_rgba8())?;
+    Ok(text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Whether every word of `query` is in the picture's words or its name.
+fn says(path: &Path, words: &str, query: &str) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    query.to_lowercase().split_whitespace().all(|part| words.contains(part) || name.contains(part))
 }
 
 /// Which group a picture belongs to, from how old it is and how long ago today began.
@@ -124,12 +172,16 @@ fn pictures(folder: &Path) -> Vec<(SystemTime, PathBuf)> {
 
 impl Gallery {
     fn new(cx: &mut Context<Self>) -> Self {
-        let shots = pictures(&settings::gallery_folder())
-            .into_iter()
+        let folder = pictures(&settings::gallery_folder());
+        let words = load_words(&std::fs::read_to_string(words_file()).unwrap_or_default());
+        let shots = folder
+            .iter()
+            .cloned()
             .map(|(taken, path)| Shot { taken, path, thumb: None, picked: false })
             .collect::<Vec<_>>();
         let groups = groups(&shots);
-        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "".into(), groups };
+        let mut gallery = Self { shots, shown: 0, keys: cx.focus_handle(), say: "".into(), groups, folder, query: String::new(), words, reading: false, unreadable: false };
+        gallery.forget_words();
         gallery.more(cx);
         // New screenshots show up while it is open.
         cx.spawn(async move |this, cx| {
@@ -147,6 +199,13 @@ impl Gallery {
 
     /// Shows what the folder holds `now`, keeping the picks and the pictures already read.
     fn refresh(&mut self, now: Vec<(SystemTime, PathBuf)>, cx: &mut Context<Self>) {
+        let gone = now.len() < self.folder.len();
+        self.folder = now;
+        if gone {
+            self.forget_words();
+        }
+        self.read_all(cx);
+        let now: Vec<_> = self.folder.iter().filter(|(_, path)| self.matches(path)).cloned().collect();
         if now.iter().map(|(taken, path)| (taken, path)).eq(self.shots.iter().map(|shot| (&shot.taken, &shot.path))) {
             // Nothing new, but a picture may have grown older than its group.
             let groups = groups(&self.shots);
@@ -171,6 +230,75 @@ impl Gallery {
         let unread = self.shots[..self.shown].iter().filter(|shot| shot.thumb.is_none()).map(|shot| shot.path.clone()).collect();
         self.read(unread, cx);
         cx.notify();
+    }
+
+    fn matches(&self, path: &Path) -> bool {
+        self.query.trim().is_empty() || says(path, self.words.get(path).map_or("", |known| &known.1), &self.query)
+    }
+
+    /// Drops the words of pictures that are gone, here and on the disk.
+    fn forget_words(&mut self) {
+        let before = self.words.len();
+        let here: std::collections::HashSet<_> = self.folder.iter().map(|(_, path)| path).collect();
+        self.words.retain(|path, _| here.contains(path));
+        if self.words.len() < before {
+            let _ = std::fs::write(words_file(), format_words(&self.words));
+        }
+    }
+
+    fn unread(&self) -> impl Iterator<Item = &(SystemTime, PathBuf)> {
+        self.folder.iter().filter(|(taken, path)| is_picture(path) && self.words.get(path).is_none_or(|known| known.0 != second(*taken)))
+    }
+
+    /// Looks for what is typed now.
+    fn look(&mut self, cx: &mut Context<Self>) {
+        self.say = "".into();
+        self.refresh(self.folder.clone(), cx);
+        cx.notify();
+    }
+
+    /// While something is looked for, reads the pictures not read before, newest first.
+    fn read_all(&mut self, cx: &mut Context<Self>) {
+        if self.reading || self.unreadable || self.query.trim().is_empty() || self.unread().next().is_none() {
+            return;
+        }
+        self.reading = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                let next = this.update(cx, |this, _| (!this.query.trim().is_empty()).then(|| this.unread().next().cloned()).flatten());
+                let Ok(next) = next else { return };
+                let Some((taken, path)) = next else { break };
+                let file = path.clone();
+                let read = cx.background_executor().spawn(async move { read_words(&file) }).await;
+                let go_on = this.update(cx, |this, cx| {
+                    cx.notify();
+                    match read {
+                        Ok(text) => {
+                            this.words.insert(path.clone(), (second(taken), text));
+                            if this.matches(&path) {
+                                this.refresh(this.folder.clone(), cx);
+                            }
+                            true
+                        }
+                        Err(error) => {
+                            (this.say, this.unreadable) = (error.into(), true);
+                            false
+                        }
+                    }
+                });
+                match go_on {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(_) => return,
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading = false;
+                let _ = std::fs::write(words_file(), format_words(&this.words));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Shows the next page and reads its pictures one at a time in the background.
@@ -321,7 +449,7 @@ impl Gallery {
         let owner = crate::win::editor_hwnd(window) as usize;
         cx.spawn(async move |this, cx| {
             // Outside `update`: the menu runs its own message loop.
-            let Some(task) = crate::win::ask(owner as _, paths.len()) else { return };
+            let Some(task) = crate::win::ask(owner as _, paths.len(), false) else { return };
             let _ = this.update(cx, |this, cx| {
                 this.say = "Working on it...".into();
                 cx.notify();
@@ -361,7 +489,30 @@ impl Gallery {
             "a" if ctrl => self.pick_all(true, cx),
             "c" if ctrl => self.copy(window, cx),
             "delete" => self.delete(window, cx),
+            "v" if ctrl => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.query.extend(text.chars().filter(|c| !c.is_control()).take(80));
+                    self.look(cx);
+                }
+            }
+            "escape" if !self.query.is_empty() => {
+                self.query.clear();
+                self.look(cx);
+            }
             "escape" => self.pick_all(false, cx),
+            "backspace" => {
+                if self.query.pop().is_some() {
+                    self.look(cx);
+                }
+            }
+            // AltGr counts as Ctrl and Alt together, and types letters.
+            _ if ctrl == event.keystroke.modifiers.alt => {
+                let typed = event.keystroke.key_char.as_deref().unwrap_or_default();
+                if !typed.is_empty() && !typed.chars().any(char::is_control) && self.query.len() < 200 {
+                    self.query.push_str(typed);
+                    self.look(cx);
+                }
+            }
             _ => {}
         }
     }
@@ -392,6 +543,8 @@ impl Render for Gallery {
         let copy = if count > 1 { format!("Copy {count}") } else { "Copy".to_owned() };
         let status = match (count, self.shots.len()) {
             _ if !self.say.is_empty() => self.say.to_string(),
+            _ if self.reading => format!("Reading your screenshots, {} left", self.unread().count()),
+            (0, all) if !self.query.trim().is_empty() => format!("{all} found"),
             (0, 1) => "1 screenshot".to_owned(),
             (0, all) => format!("{all} screenshots. Drag any of them into an app."),
             (picked, _) => format!("{picked} picked"),
@@ -519,6 +672,40 @@ impl Render for Gallery {
                         .on_click(cx.listener(|this, _, _, cx| this.more(cx))),
                 ))
             });
+        let asked = !self.query.is_empty();
+        let find = div()
+            .id("find")
+            .flex()
+            .items_center()
+            .h(px(36.))
+            .mx(px(12.))
+            .mb(px(12.))
+            .px(px(12.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if asked { rgb(ACCENT) } else { rgba(EDGE) })
+            .bg(rgb(RAISED))
+            .overflow_hidden()
+            .when(asked, |view| view.child(self.query.clone()))
+            .child(div().w(px(1.5)).h(px(18.)).mx(px(1.)).flex_none().bg(rgb(ACCENT)))
+            .when(!asked, |view| view.child(div().text_color(rgb(QUIET)).child("Type a word to find the screenshot that has it")))
+            .child(div().flex_1())
+            .when(asked, |view| {
+                view.child(
+                    div().id("clear").flex_none().cursor_pointer().text_size(px(13.)).text_color(rgb(QUIET)).hover(|s| s.text_color(rgb(TEXT))).child("Clear")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.query.clear();
+                            this.look(cx);
+                        })),
+                )
+            });
+        let nothing = div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(rgb(QUIET))
+            .child(if self.reading { "Looking..." } else { "No screenshot has these words." });
         let empty = div()
             .flex_1()
             .flex()
@@ -542,7 +729,12 @@ impl Render for Gallery {
             .text_size(px(14.))
             .text_color(rgb(TEXT))
             .child(bar)
-            .map(|view| if self.shots.is_empty() { view.child(empty) } else { view.child(grid) })
+            .when(!self.folder.is_empty(), |view| view.child(find))
+            .map(|view| match (self.shots.is_empty(), self.query.trim().is_empty()) {
+                (true, true) => view.child(empty),
+                (true, false) => view.child(nothing),
+                _ => view.child(grid),
+            })
     }
 }
 
@@ -585,6 +777,18 @@ fn lists_only_pictures_newest_first() {
     assert_eq!(names, ["old (2).png", "old.png"]);
     let age = std::fs::metadata(folder.join("old.png")).unwrap().modified().unwrap().elapsed().unwrap();
     assert!(age.as_secs() < 30);
+}
+
+#[test]
+fn finds_pictures_by_their_words() {
+    let path = Path::new("C:/Pictures/Blink/Blink_2026-12-29_10-00-00 Invoice.png");
+    let words = "total due 1,240.00 acme traders";
+    for (query, found) in [("acme", true), ("ACME total", true), ("invoice 1,240", true), ("2026-12-29", true), ("acme paid", false), ("", true)] {
+        assert_eq!(says(path, words, query), found, "{query}");
+    }
+    let known: Words = [(path.to_owned(), (17, words.to_owned())), (PathBuf::from("b.png"), (9, String::new()))].into();
+    assert_eq!(load_words(&format_words(&known)), known);
+    assert!(load_words("broken\nx\ty\tz\n").is_empty());
 }
 
 #[test]

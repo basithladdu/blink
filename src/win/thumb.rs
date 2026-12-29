@@ -114,6 +114,7 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
         let app = app.borrow();
         (app.capture_settings.thumb, app.capture_settings.keep)
     });
+    tidy();
     let id = LAST_ID.fetch_add(1, Ordering::Relaxed) + 1;
     parts.push(Part { id, files: saved.clone(), count: images.len(), title: TITLE.lock().unwrap().clone() });
     let mut shot = Shot {
@@ -164,7 +165,8 @@ pub(super) fn after_shot(images: Vec<RgbaImage>, saved: Vec<PathBuf>, copied: bo
 pub(super) fn after_film(path: PathBuf, first: RgbaImage, target: HWND) {
     let tray = APP.with(|app| app.borrow().tray);
     let copied = pixels::copy_files(tray, std::slice::from_ref(&path));
-    show_files(vec![path], first, ThumbKind::Film, copied, target);
+    let gif = path.extension().is_some_and(|ext| ext == "gif");
+    show_files(vec![path], first, if gif { ThumbKind::Gif } else { ThumbKind::Film }, copied, target);
 }
 
 /// The More menu made `files`, which are on the clipboard when `copied`.
@@ -584,7 +586,7 @@ fn is_terminal(class: &str) -> bool {
 
 /// Presses paste in the window in front, or in `target` when only the desktop is in front. It
 /// never presses Enter, so nothing is sent.
-fn paste_into(target: HWND) {
+fn paste_into(target: HWND) -> bool {
     hide();
     unsafe {
         let front = GetForegroundWindow();
@@ -594,7 +596,8 @@ fn paste_into(target: HWND) {
         let mut into = front;
         if nowhere(front) {
             if IsWindow(target) == 0 || nowhere(target) {
-                return notify_error("Click where it should go, then press Ctrl + V. It is copied.");
+                notify_error("Click where it should go, then press Ctrl + V. It is copied.");
+                return false;
             }
             SetForegroundWindow(target);
             into = target;
@@ -615,7 +618,25 @@ fn paste_into(target: HWND) {
             (VK_CONTROL, VK_V, 0)
         };
         let keys = [press(hold, 0), press(key, extended), press(key, extended | KEYEVENTF_KEYUP), press(hold, KEYEVENTF_KEYUP)];
-        SendInput(4, keys.as_ptr(), size_of::<INPUT>() as i32);
+        SendInput(4, keys.as_ptr(), size_of::<INPUT>() as i32) == 4
+    }
+}
+
+/// Pastes the picture and moves its file to the Recycle Bin: the paste uses the clipboard.
+pub(super) fn paste_once() {
+    let found = APP.with(|app| app.borrow().shot.as_ref().map(|shot| (shot.files(), shot.target)));
+    let Some((files, target)) = found else { return };
+    let front = unsafe { GetForegroundWindow() };
+    if files.is_empty() || is_terminal(&class_of(front)) || is_terminal(&class_of(target)) {
+        return tell("This app needs the file, so it stays in the gallery. Press Paste instead.");
+    }
+    let tray = APP.with(|app| app.borrow().tray);
+    if !still_ours() && !copy_pictures(tray, &files) {
+        return;
+    }
+    if paste_into(target) {
+        forget();
+        tell(if recycle(tray, &files) { "Pasted. The file is in the Recycle Bin." } else { "Pasted, but the file could not be deleted." });
     }
 }
 

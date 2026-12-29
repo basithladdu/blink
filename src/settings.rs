@@ -78,6 +78,8 @@ pub struct Settings {
     pub seal_told: bool,
     /// Windows: put the title of the window in front into the file's name.
     pub window_name: bool,
+    /// Windows: gallery screenshots older than 30 days go to the Recycle Bin.
+    pub tidy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +231,7 @@ impl Default for Settings {
             thumb: true,
             seal_told: false,
             window_name: false,
+            tidy: false,
         }
     }
 }
@@ -366,6 +369,7 @@ fn parse(text: &str) -> Settings {
             "thumb" => settings.thumb = value == "on",
             "seal-told" => settings.seal_told = value == "on",
             "window-name" => settings.window_name = value == "on",
+            "tidy" => settings.tidy = value == "on",
             "check-updates" => settings.check_updates = value == "on",
             "region" => {
                 if let Some(region) = parse_region(value) {
@@ -462,6 +466,7 @@ fn format(settings: &Settings) -> String {
     text += &format!("keep {}\n", if settings.keep { "on" } else { "off" });
     text += &format!("seal-told {}\n", if settings.seal_told { "on" } else { "off" });
     text += &format!("window-name {}\n", if settings.window_name { "on" } else { "off" });
+    text += &format!("tidy {}\n", if settings.tidy { "on" } else { "off" });
     text += &format!("thumb {}\n", if settings.thumb { "on" } else { "off" });
     text += &format!("check-updates {}\n", if settings.check_updates { "on" } else { "off" });
     text
@@ -560,6 +565,7 @@ mod tests {
             thumb: false,
             seal_told: true,
             window_name: true,
+            tidy: true,
         };
         assert_eq!(parse(&format(&settings)), settings);
         assert_eq!(parse("garbage\nsnap on"), Settings::default());

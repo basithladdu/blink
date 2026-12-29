@@ -51,6 +51,8 @@ Check 'Print Screen opened Blink' ($LASTEXITCODE -eq 0)
 & $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5b-tools.png" key:27 wait:500
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:200,200,700,500 wait:900 "in:160,32,Blink recording" wait:1500 "shot:$Shots\5c-count.png" wait:3300 hover:500,350 wait:1000 "in:110,32,Blink recording" wait:3000 "shot:$Shots\5c-recorded.png"
 Check 'a GIF was recorded' (@(Get-ChildItem $pictures -Filter *.gif -EA 0).Count -eq 1)
+# More on a GIF: how small it must be. This one is small already, and Blink says so.
+& $try do click:978,684 wait:900 "shot:$Shots\5g-menu.png" key:40 key:13 wait:1500 "shot:$Shots\5g-small.png"
 Remove-Item "$pictures\*.gif" -EA 0
 # Again, as a video, stopped with the same keys that open Blink.
 & $try do hover:300,400 key:44 need:Blink wait:600 "shot:$Shots\5d-tools.png" key:27 wait:500
@@ -58,6 +60,32 @@ Remove-Item "$pictures\*.gif" -EA 0
 $film = @(Get-ChildItem $pictures -Filter *.mp4 -EA 0)
 Check 'a video was recorded and stopped with Win+Shift+S' ($film.Count -eq 1 -and $film[0].Length -gt 5000)
 Remove-Item "$pictures\*.mp4" -EA 0
+
+# Paste it, and don't keep the file: the last choice under More.
+$log = Join-Path $Shots 'pasted.txt'; $box = Start-Process $try -ArgumentList 'target', $log -PassThru; Start-Sleep 3
+$before = @(Get-ChildItem $pictures).Count
+& $try do click:200,200 wait:500 "shot:$Shots\6a-box.png" key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2000 click:978,684 wait:900 key:38 wait:300 "shot:$Shots\6a-menu.png" key:13 wait:2500 "shot:$Shots\6a-pasted.png"
+Get-Content $log -EA 0
+Check 'pasted without keeping the file' ((Test-Path $log) -and (Get-Content $log -Raw) -match 'pictures=1' -and @(Get-ChildItem $pictures).Count -eq $before)
+Stop-Process $box -Force -EA 0
+
+# Pictures with words in them, and one that is 40 days old.
+Add-Type -AssemblyName System.Drawing
+function Picture($name, $words) { $b = New-Object Drawing.Bitmap 700, 220; $d = [Drawing.Graphics]::FromImage($b); $d.Clear('White'); $d.DrawString($words, (New-Object Drawing.Font 'Segoe UI', 26), [Drawing.Brushes]::Black, 20, 70); $d.Dispose(); $b.Save("$pictures\$name"); $b.Dispose() }
+Picture 'Blink_words1.png' 'Invoice for Sharma Traders'; Picture 'Blink_words2.png' 'Milk and bread'; Picture 'Blink_old.png' 'Old'; Picture 'mine.png' 'My own picture'
+(Get-Item "$pictures\Blink_old.png").LastWriteTime = (Get-Date).AddDays(-40); (Get-Item "$pictures\mine.png").LastWriteTime = (Get-Date).AddDays(-40)
+& $try do key:91+16+83 need:Blink hold:200,300,500,500 drop wait:2500
+Check 'old screenshots stay until the person switches it on' (Test-Path "$pictures\Blink_old.png")
+$set = "$env:LOCALAPPDATA\Blink\settings.txt"; (Get-Content $set) -replace '^tidy off$', 'tidy on' | Set-Content $set
+& $try do key:91+16+83 need:Blink hold:200,300,500,500 drop wait:3500
+Check 'an old screenshot went to the Recycle Bin, and the person''s own picture stayed' (-not (Test-Path "$pictures\Blink_old.png") -and (Test-Path "$pictures\mine.png") -and [bool]((New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $_.Name -like 'Blink_old*' }))
+# The gallery finds a picture by its words.
+& $try do key:91+16+83 need:Blink wait:400 key:71 wait:3500 "front:Blink gallery" "shot:$Shots\6b-gallery.png" key:83 key:72 key:65 key:82 key:77 key:65 wait:9000 "shot:$Shots\6b-found.png" key:27 wait:1500 "shot:$Shots\6b-all.png"
+$words = Get-Content "$env:LOCALAPPDATA\Blink\words.txt" -EA 0; $words | ForEach-Object { "words: $($_.Split('\')[-1])" }
+Check 'the gallery read the words in the pictures' ([bool]($words -match 'sharma') -and [bool]($words -match 'milk'))
+Get-Process Blink | Where-Object { $_.MainWindowTitle -eq 'Blink gallery' } | Stop-Process
+Get-ChildItem $pictures | Sort-Object LastWriteTime -Descending | Where-Object { $_.Name -match 'words|mine' } | Remove-Item
+Get-ChildItem $pictures | Sort-Object LastWriteTime | Select-Object -Skip 2 | Remove-Item
 
 Start-Process "$app\Uninstall.exe"; Show 'Blink Uninstall' 263 166; Shot '6-remove'
 & $try do key:13 wait:5000; Shot '7-removed'

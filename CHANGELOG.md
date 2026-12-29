@@ -4,6 +4,13 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.8.0, 29 December 2026
+
+- Find a screenshot by the words in it: open the gallery and type. Blink reads the pictures on your PC the first time you look for something, and remembers the words so the next time is quick. Words need a Windows language with text recognition.
+- Old screenshots can clear themselves. Switch it on in Settings, and gallery screenshots older than 30 days go to the Recycle Bin once a day. Recordings, documents and pictures you put there yourself stay. It is off until you switch it on.
+- Paste a screenshot without keeping it: More, then "Paste it, and don't keep the file". The file goes to the Recycle Bin.
+- Make a GIF small enough to attach: press More after recording it and choose under 2, 5, 10 or 25 MB.
+
 ### 0.7.1, 29 December 2026
 
 - Blink’s puppy eyes no longer cry.

@@ -929,6 +929,7 @@ impl Render for SettingsView {
                     .child(self.toggle("keep", "Keep copied screenshots in the gallery", s.keep, |s| s.keep = !s.keep, cx))
                     .child(self.toggle("thumb", "Show a small picture after each screenshot", s.thumb, |s| s.thumb = !s.thumb, cx))
                     .child(self.toggle("window-name", "Put the window's name in the file name", s.window_name, |s| s.window_name = !s.window_name, cx))
+                    .child(self.toggle("tidy", "Move gallery screenshots older than 30 days to the Recycle Bin", s.tidy, |s| s.tidy = !s.tidy, cx))
             })
             .when(crate::update::enabled(), |view| view.child(updates));
 

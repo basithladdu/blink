@@ -112,6 +112,7 @@ Section "Uninstall"
   ; Only Blink's own settings. Screenshots are in Pictures\Blink and are never touched.
   Delete "$LOCALAPPDATA\Blink\settings.txt"
   Delete "$LOCALAPPDATA\Blink\settings.lock"
+  Delete "$LOCALAPPDATA\Blink\words.txt"
   Delete "$LOCALAPPDATA\Blink\update.lock"
   ; Working copies of pictures that were dragged or pasted.
   RMDir /r "$TEMP\Blink"

@@ -268,10 +268,17 @@ fn the_real_camera_gives_pictures() {
         last = camera.next().unwrap().0;
     }
     let area = (camera.size.0 & !1) as usize * (camera.size.1 & !1) as usize;
-    let light = last[..area].iter().map(|&v| u64::from(v)).sum::<u64>() / area as u64;
-    println!("60 pictures in {:?}, brightness {light}", begun.elapsed());
+    let took = begun.elapsed();
+    let average = |part: &[u8]| part.iter().map(|&v| u64::from(v)).sum::<u64>() / part.len() as u64;
+    let mut sorted = last[..area].to_vec();
+    sorted.sort_unstable();
+    let (dark, bright) = (sorted[area / 20], sorted[area * 19 / 20]);
+    let (one, two): (Vec<u8>, Vec<u8>) = last[area..].chunks_exact(2).map(|c| (c[0], c[1])).unzip();
+    println!("60 pictures in {took:?}, brightness {}, from {dark} to {bright}, colours {} {}", average(&last[..area]), average(&one), average(&two));
     let begun = std::time::Instant::now();
     chrome::camera_circle(300, Some(&rec::square(&last, camera.size, 300)));
     println!("one circle in {:?}", begun.elapsed());
-    assert!(light > 0 && last.len() == area * 3 / 2);
+    assert_eq!(last.len(), area * 3 / 2);
+    // A covered camera sends pictures too, all of one dark grey.
+    assert!(bright - dark > 20, "the picture is all one shade: the camera is covered or the room is dark");
 }

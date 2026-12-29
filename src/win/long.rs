@@ -19,6 +19,8 @@ pub(super) enum End {
     Lost,
     /// Nothing moved at all.
     Still,
+    /// The same, when it should have gone sideways.
+    StillSide,
     /// The file could not be written.
     Disk,
 }
@@ -33,8 +35,58 @@ pub(super) enum Joined {
 }
 pub(super) static BUSY: AtomicBool = AtomicBool::new(false);
 
-/// The screen area `r` as top-down BGRA.
-fn grab(r: RECT) -> Option<Vec<u8>> {
+/// Which way to go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Way {
+    Down,
+    /// From the first line of the page to the last.
+    Whole,
+    /// To the right, for a wide sheet. Every picture is laid on its side first, so all that
+    /// joins a page from top to bottom works for this too.
+    Side,
+}
+
+/// Swaps rows and columns of a picture `width` wide.
+fn on_side(pixels: &[u8], width: usize) -> Vec<u8> {
+    let from = pixels.as_chunks::<4>().0;
+    let height = from.len() / width;
+    let mut out = vec![[0u8; 4]; from.len()];
+    // In small squares: a column at a time would miss the cache at every dot.
+    for (top, left) in (0..height).step_by(32).flat_map(|top| (0..width).step_by(32).map(move |left| (top, left))) {
+        for y in top..(top + 32).min(height) {
+            for x in left..(left + 32).min(width) {
+                out[x * height + y] = from[y * width + x];
+            }
+        }
+    }
+    out.into_flattened()
+}
+
+/// Whether the `moved` new rows show only empty cells. A spreadsheet goes on for ever, so this
+/// is where it ends. The picture is on its side: a column of it is a line of the screen.
+fn empty_cells(next: &[u8], width: usize, moved: usize, bottom: usize, scale: f32) -> bool {
+    let height = next.len() / (width * 4);
+    // The column letters at the top, and the sheet's tabs or a scroll bar at the bottom.
+    let (from, to) = ((44. * scale) as usize, width.saturating_sub((44. * scale) as usize));
+    let mut looks: Vec<u64> = Vec::new();
+    for x in from..to {
+        let look = (height - bottom - moved..height - bottom).fold(0xcbf2_9ce4_8422_2325, |hash: u64, y| {
+            let at = (y * width + x) * 4;
+            (hash ^ u64::from(u32::from_le_bytes([next[at], next[at + 1], next[at + 2], 0]))).wrapping_mul(0x0100_0000_01b3)
+        });
+        if !looks.contains(&look) {
+            looks.push(look);
+            // A cell, the line under it, and the same in the other shade.
+            if looks.len() > 4 {
+                return false;
+            }
+        }
+    }
+    from < to
+}
+
+/// The screen area `r` as top-down BGRA, laid on its side when going sideways.
+fn grab(r: RECT, way: Way) -> Option<Vec<u8>> {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let mut frame = pixels::CaptureFrame::new(w as u32, h as u32)?;
     let copied = unsafe {
@@ -43,7 +95,7 @@ fn grab(r: RECT) -> Option<Vec<u8>> {
         ReleaseDC(null_mut(), screen);
         copied
     };
-    (copied != 0).then(|| frame.pixels_mut().to_vec())
+    (copied != 0).then(|| if way == Way::Side { on_side(frame.pixels_mut(), w as usize) } else { frame.pixels_mut().to_vec() })
 }
 
 const BANDS: usize = 12;
@@ -308,6 +360,11 @@ impl Roll {
         }
     }
 
+    /// Takes the last `rows` off again.
+    fn cut(&mut self, rows: usize) {
+        self.rows.truncate(self.rows.len().saturating_sub(rows * self.width * 4).max(self.width * 4));
+    }
+
     /// Writes all but the last `leave` bytes to the file.
     fn spill(&mut self, leave: usize) -> std::io::Result<()> {
         if self.file.is_none() {
@@ -325,7 +382,11 @@ impl Roll {
         Ok(())
     }
 
-    fn finish(mut self) -> std::io::Result<Joined> {
+    fn finish(mut self, way: Way) -> std::io::Result<Joined> {
+        if way == Way::Side {
+            let height = self.rows.len() / (self.width * 4);
+            return Ok(Joined::Picture(picture(on_side(&self.rows, self.width), height)));
+        }
         if self.file.is_none() {
             return Ok(Joined::Picture(picture(self.rows, self.width)));
         }
@@ -394,14 +455,14 @@ pub(super) fn page_area(browser: HWND) -> Option<RECT> {
 /// Back to the first line, wherever the person was reading.
 fn to_top(r: RECT, middle: POINT, stop: &impl Fn() -> bool) {
     let width = (r.right - r.left) as usize;
-    let Some(mut last) = settled(r).map(|now| rows(&now, width)) else { return };
+    let Some(mut last) = settled(r, Way::Whole).map(|now| rows(&now, width)) else { return };
     let mut still = 0;
     for _ in 0..600 {
         for _ in 0..8 {
-            wheel(middle, -8);
+            wheel(middle, -8, Way::Whole);
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
-        let Some(now) = settled(r).map(|now| rows(&now, width)) else { return };
+        let Some(now) = settled(r, Way::Whole).map(|now| rows(&now, width)) else { return };
         still = if step(&last, &now, 0) == Step::Same { still + 1 } else { 0 };
         if still == 2 || stop() {
             return;
@@ -410,13 +471,15 @@ fn to_top(r: RECT, middle: POINT, stop: &impl Fn() -> bool) {
     }
 }
 
-fn wheel(at: POINT, notches: i32) {
+/// Turns the wheel: down or to the right, and back when `notches` is negative.
+fn wheel(at: POINT, notches: i32, way: Way) {
+    let (turn, kind) = if way == Way::Side { (120 * notches, MOUSEEVENTF_HWHEEL) } else { (-120 * notches, MOUSEEVENTF_WHEEL) };
     unsafe {
         SetCursorPos(at.x, at.y);
         let turn = INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
-                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: (-120 * notches) as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: turn as u32, dwFlags: kind, time: 0, dwExtraInfo: 0 },
             },
         };
         SendInput(1, &turn, size_of::<INPUT>() as i32);
@@ -424,12 +487,12 @@ fn wheel(at: POINT, notches: i32) {
 }
 
 /// The picture once it has stopped moving, or as it is after a second.
-fn settled(r: RECT) -> Option<Vec<u8>> {
-    let mut last = grab(r)?;
+fn settled(r: RECT, way: Way) -> Option<Vec<u8>> {
+    let mut last = grab(r, way)?;
     let mut same = 0;
     for _ in 0..24 {
         std::thread::sleep(std::time::Duration::from_millis(45));
-        let now = grab(r)?;
+        let now = grab(r, way)?;
         // Twice: a smooth scroll can hold still for a moment before it goes on.
         same = if now == last { same + 1 } else { 0 };
         if same == 2 {
@@ -440,14 +503,14 @@ fn settled(r: RECT) -> Option<Vec<u8>> {
     Some(last)
 }
 
-fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Option<Roll>, End) {
+fn scroll(mut r: RECT, rest: POINT, way: Way, stop: impl Fn() -> bool) -> (Option<Roll>, End) {
     let middle = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
     let scale = dip_at(middle, 1000) as f32 / 1000.;
-    if whole {
+    if way == Way::Whole {
         to_top(r, middle, &stop);
         unsafe { SetCursorPos(rest.x, rest.y) };
         std::thread::sleep(std::time::Duration::from_millis(300));
-        if let Some(now) = grab(r) {
+        if let Some(now) = grab(r, way) {
             let width = (r.right - r.left) as usize;
             r.right -= scroll_bar(&now, width, scale) as i32;
             // Edge draws a thin line around the page.
@@ -459,7 +522,13 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
         }
     }
     let (width, height) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
-    let Some(first) = settled(r) else { return (None, End::Lost) };
+    let side = way == Way::Side;
+    // On its side from here on.
+    let (width, height) = if side { (height, width) } else { (width, height) };
+    // A sheet on its side cannot go to a file row by row, so it has to fit in the memory.
+    let most = if side { (HELD / (width * 4)).min(HELD_ROWS).saturating_sub(2 * height).max(height) } else { MOST_ROWS };
+    let mut empty = 0;
+    let Some(first) = settled(r, way) else { return (None, End::Lost) };
     let mut last_rows = rows(&first, width);
     let mut last = first.clone();
     let mut all = Roll::new(first, width);
@@ -476,13 +545,14 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
         if stop() {
             return (Some(all), End::Stopped);
         }
-        let expect = if usual.0 == notches { usual.1 } else { click * notches as usize };
-        if all.height() >= MOST_ROWS {
+        // A spreadsheet goes by whole columns, each as wide as it likes: only the most is known.
+        let expect = if side { height * 85 / 100 } else if usual.0 == notches { usual.1 } else { click * notches as usize };
+        if all.height() >= most {
             return (Some(all), End::TooLong);
         }
         // One click of the wheel after another, as a hand does it: the page gets time to load.
         for turn in 0..notches {
-            wheel(middle, 1);
+            wheel(middle, 1, way);
             std::thread::sleep(std::time::Duration::from_millis(30 + (all.height() as u64 / 7 + turn as u64 * 13) % 30));
         }
         std::thread::sleep(std::time::Duration::from_millis(30));
@@ -490,7 +560,7 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
         unsafe { SetCursorPos(rest.x, rest.y) };
         std::thread::sleep(std::time::Duration::from_millis(60));
         crate::trace("long-turned");
-        let Some(mut next) = settled(r) else { return (Some(all), End::Lost) };
+        let Some(mut next) = settled(r, way) else { return (Some(all), End::Lost) };
         crate::trace("long-settled");
         let mut next_rows = rows(&next, width);
         let mut change = step(&last_rows, &next_rows, expect);
@@ -500,7 +570,7 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(350));
-            let Some(again) = settled(r) else { break };
+            let Some(again) = settled(r, way) else { break };
             next_rows = rows(&again, width);
             next = again;
             change = step(&last_rows, &next_rows, expect);
@@ -511,7 +581,7 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
                 // Some pages load more at the end: give them one more moment.
                 still += 1;
                 if still == 5 {
-                    return (Some(all), if !started { End::Still } else { End::Bottom });
+                    return (Some(all), if started { End::Bottom } else if side { End::StillSide } else { End::Still });
                 }
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 continue;
@@ -523,21 +593,26 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
                     eprintln!("{error}");
                     return (Some(all), End::Disk);
                 }
+                empty = if side && empty_cells(&next, width, moved, bottom, scale) { empty + moved } else { 0 };
+                if empty * 10 > height * 6 {
+                    all.cut(empty + bottom - (24. * scale) as usize);
+                    return (Some(all), End::Bottom);
+                }
                 // Never less than Windows says: too long a step would jump past a part of the page.
                 click = click.max(moved / notches as usize);
                 usual = (notches, moved);
                 started = true;
                 (still, lost) = (0, 0);
                 // About half a screen at a time: fast, with enough left over to match.
-                notches = (height * 55 / 100 / click.max(1)).clamp(1, 12) as i32;
+                notches = (height * if side { 40 } else { 55 } / 100 / click.max(1)).clamp(1, 12) as i32;
             }
             Step::Lost => {
                 // Go back to what is known and try again in smaller steps.
                 lost += 1;
-                wheel(middle, -notches);
+                wheel(middle, -notches, way);
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 unsafe { SetCursorPos(rest.x, rest.y) };
-                let Some(back) = settled(r) else { return (Some(all), End::Lost) };
+                let Some(back) = settled(r, way) else { return (Some(all), End::Lost) };
                 let back_rows = rows(&back, width);
                 notches = 1;
                 if lost < 5 && in_place(&last_rows, &back_rows) {
@@ -556,8 +631,7 @@ fn scroll(mut r: RECT, rest: POINT, whole: bool, stop: impl Fn() -> bool) -> (Op
 }
 
 /// Starts on `r` (screen pixels) once the capture screen is gone; `LONG_DONE` reports back.
-/// With `whole` it begins at the top of the page.
-pub(super) fn start(r: RECT, whole: bool) {
+pub(super) fn start(r: RECT, way: Way) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -595,15 +669,15 @@ pub(super) fn start(r: RECT, whole: bool) {
                 y: if r.bottom < screen.bottom { r.bottom } else { screen.bottom - 1 },
             };
             std::thread::sleep(std::time::Duration::from_millis(120));
-            let (joined, end) = scroll(r, rest, whole, stop);
+            let (joined, end) = scroll(r, rest, way, stop);
             SetCursorPos(start.x, start.y);
             UnregisterHotKey(null_mut(), 1);
-            let (image, end) = match joined.map(Roll::finish) {
+            let (image, end) = match joined.map(|all| all.finish(way)) {
                 Some(Ok(joined)) => (Some(joined), end),
                 Some(Err(_)) => (None, End::Disk),
                 None => (None, end),
             };
-            let copied = !notice.is_null() && end != End::Still && match &image {
+            let copied = !notice.is_null() && !matches!(end, End::Still | End::StillSide) && match &image {
                 Some(Joined::Picture(image)) => pixels::copy(notice, image),
                 Some(Joined::File(path, ..)) => pixels::copy_files(notice, std::slice::from_ref(path)),
                 None => false,
@@ -629,6 +703,7 @@ pub(super) fn finished() {
     };
     match end {
         End::Still => return notify_error("Nothing scrolled there. Pick Long page, then click the part that scrolls."),
+        End::StillSide => return notify_error("Nothing scrolled sideways there. Click the sheet itself."),
         End::Lost => notify_error("The page changed while scrolling, so the picture stops there."),
         End::TooLong => notify_error("This page is very long, so the picture stops there."),
         End::Bottom | End::Stopped | End::Disk => {}
@@ -654,6 +729,54 @@ mod tests {
     use super::*;
 
     const W: usize = 240;
+
+    /// A wide sheet of 40 columns with their own widths, the last ones empty, as Excel shows it
+    /// from `left` on, 300 dots wide.
+    fn sheet_view(left: usize) -> Vec<u8> {
+        let mut starts = vec![0usize];
+        for c in 0..40 {
+            starts.push(starts[c] + [64, 90, 48, 120, 71][c % 5]);
+        }
+        let mut all = Vec::new();
+        for y in 0..400usize {
+            for x in left..left + 300 {
+                let c = starts.iter().rposition(|&start| start <= x).unwrap();
+                let (dx, row) = (x - starts[c], y / 20);
+                let line = dx == 0 || y % 20 == 0;
+                let text = (4..14).contains(&(y % 20)) && (5..40).contains(&dx) && (row == 0 || c < 20);
+                let ink = text && (dx * 7 + (y % 20) * 3 + c * 31 + row * 17 + dx * dx * (c + 1)) % 5 < 2;
+                all.extend(if ink { [0, 0, 0, 255] } else if line { [212, 212, 212, 255] } else { [255; 4] });
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_wide_sheet_joins_sideways_and_ends_where_the_cells_are_empty() {
+        let views: Vec<Vec<u8>> = [0, 154, 274, 393].iter().map(|&left| on_side(&sheet_view(left), 300)).collect();
+        let mut all = Roll::new(views[0].clone(), 400);
+        for (pair, far) in views.windows(2).zip([154, 120, 119]) {
+            // Blank ends that happen to look alike count as standing still, which changes nothing.
+            let Step::Moved(moved, bottom) = step(&rows(&pair[0], 400), &rows(&pair[1], 400), 255) else { panic!() };
+            assert_eq!(moved, far);
+            assert!(!empty_cells(&pair[1], 400, far, bottom, 1.));
+            all.add(&pair[1], far, bottom, (0, 0)).unwrap();
+        }
+        let Joined::Picture(one) = all.finish(Way::Side).unwrap() else { panic!() };
+        assert_eq!(one.dimensions(), (693, 400));
+        let whole: Vec<_> = [0, 300, 393].iter().map(|&left| (left, sheet_view(left))).collect();
+        for (x, y, pixel) in one.enumerate_pixels() {
+            let (left, view) = whole.iter().rfind(|view| view.0 <= x as usize).unwrap();
+            assert_eq!(pixel.0[0], view[(y as usize * 300 + x as usize - left) * 4], "{x},{y}");
+        }
+        assert!(empty_cells(&on_side(&sheet_view(1800), 300), 400, 200, 0, 1.));
+    }
+
+    #[test]
+    fn on_its_side_and_back_is_the_same() {
+        let one: Vec<u8> = (0..70 * 45 * 4).map(|i| (i % 251) as u8).collect();
+        assert_eq!(on_side(&on_side(&one, 70), 45), one);
+    }
 
     /// A page of `n` rows: lines of text with blank rows between, all different.
     fn page(n: usize) -> Vec<u8> {

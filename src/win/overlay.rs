@@ -192,14 +192,17 @@ impl Overlay {
         self.mode = mode;
         self.line.clear();
         let free = mode == Tool::Free;
-        self.sel.toggles.snap = !free && (self.saved.snap || matches!(mode, Tool::Long | Tool::Record));
+        self.sel.toggles.snap = !free && (self.saved.snap || matches!(mode, Tool::Long | Tool::Wide | Tool::Record));
         self.sel.toggles.loupe = !free && self.saved.loupe;
         self.sel.toggles.guides = !free && self.saved.guides;
-        self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Words | Tool::Record);
+        self.sel.instant = self.quick.any() || self.several || matches!(mode, Tool::Long | Tool::Wide | Tool::Words | Tool::Record);
         self.hint = None;
         if mode == Tool::Long {
             self.several = false;
             self.set_hint(chrome::long_hint);
+        } else if mode == Tool::Wide {
+            self.several = false;
+            self.set_hint(chrome::wide_hint);
         } else if mode == Tool::Words {
             self.several = false;
             self.set_hint(chrome::words_hint);
@@ -213,7 +216,8 @@ impl Overlay {
     }
 
     fn draw_tools(&mut self) {
-        let on: &[Tool] = if self.several { &[self.mode, Tool::Several] } else { &[self.mode] };
+        let mode = if self.mode == Tool::Wide { Tool::Long } else { self.mode };
+        let on: &[Tool] = if self.several { &[mode, Tool::Several] } else { &[mode] };
         self.tools_art = chrome::tools(self.tools_scale, &self.tools, on, self.tool_hot);
     }
 
@@ -627,7 +631,7 @@ pub(super) fn capture(quick: settings::QuickActions) {
         return;
     }
     // The last little picture must not be in the next screenshot.
-    if thumb::pause() | unsay() {
+    if thumb::pause() | unsay() | find::clear() {
         unsafe { DwmFlush() };
     }
     let previous = unsafe { GetForegroundWindow() };
@@ -866,7 +870,8 @@ fn quick_action(hwnd: HWND) {
         app.borrow().overlay.as_ref().map_or((Tool::Area, false), |o| (o.mode, o.several || !o.shots.is_empty()))
     });
     match mode {
-        Tool::Long => return long_page(hwnd),
+        Tool::Long => return long_page(hwnd, held(VK_SHIFT)),
+        Tool::Wide => return long_page(hwnd, true),
         Tool::Words => return copy_words(hwnd),
         Tool::Record => return record_area(hwnd),
         _ => {}
@@ -968,15 +973,34 @@ fn record_area(hwnd: HWND) {
     }
 }
 
-/// Closes the capture screen and scrolls what is under the selection.
-fn long_page(hwnd: HWND) {
+/// Closes the capture screen and scrolls what is under the selection, down or `sideways`.
+fn long_page(hwnd: HWND, sideways: bool) {
     let area = selected_area();
     close(hwnd, true);
     if let Some(area) = area {
         if area.right - area.left < 60 || area.bottom - area.top < 60 {
             return notify_error("That is too small to scroll. Click the page itself.");
         }
-        long::start(area, false);
+        long::start(area, if sideways { long::Way::Side } else { long::Way::Down });
+    }
+}
+
+/// Closes the capture screen, asks for a word and marks every place on this screen that has it.
+fn find_word(hwnd: HWND) {
+    let taken = APP.with(|app| {
+        let app = app.borrow();
+        let o = app.overlay.as_ref()?;
+        let screen = monitor_info(o.screen_at(o.tools_at)).map_or(o.desktop, |info| info.rcMonitor);
+        let (x, y) = (o.desktop.left, o.desktop.top);
+        let rect = RECT { left: screen.left - x, top: screen.top - y, right: screen.right - x, bottom: screen.bottom - y };
+        Some((o.crop_of(&Area { rect, line: Vec::new() }), screen))
+    });
+    let previous = close(hwnd, true);
+    let Some((image, screen)) = taken else { return };
+    let asked = more::question("Find a word on the screen", "The word, name or number to look for", "Find it");
+    unsafe { SetForegroundWindow(previous) };
+    if let Some(word) = asked {
+        find::start(image, screen, word);
     }
 }
 
@@ -1014,13 +1038,14 @@ fn use_tool(hwnd: HWND, tool: Tool) {
             }
         }
         Tool::Several => toggle_several(hwnd),
+        Tool::Find => find_word(hwnd),
         Tool::Close => {
             close(hwnd, true);
         }
         Tool::Page => {
             let browser = close(hwnd, true);
             match long::page_area(browser) {
-                Some(area) => long::start(area, true),
+                Some(area) => long::start(area, long::Way::Whole),
                 None => notify_error("That is too small to scroll. Click the page itself."),
             }
         }
@@ -1039,7 +1064,7 @@ fn toggle_several(hwnd: HWND) {
     APP.with(|app| {
         if let Some(overlay) = app.borrow_mut().overlay.as_mut() {
             overlay.several = !overlay.several;
-            if matches!(overlay.mode, Tool::Long | Tool::Words | Tool::Record) {
+            if matches!(overlay.mode, Tool::Long | Tool::Wide | Tool::Words | Tool::Record) {
                 overlay.mode = Tool::Area;
             }
             overlay.set_mode(overlay.mode);
@@ -1609,6 +1634,13 @@ pub(super) fn overlay_key(hwnd: HWND, key: u32) {
         });
         if let Some((response, at)) = chosen {
             respond(hwnd, response, at);
+        }
+        return;
+    }
+    // Ctrl + F: find a word, as in every other app.
+    if key as u16 == VK_F && ctrl_only() {
+        if !between_shots() {
+            find_word(hwnd);
         }
         return;
     }

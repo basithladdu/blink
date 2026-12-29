@@ -483,11 +483,13 @@ pub(super) fn tray_menu(hwnd: HWND) {
     const PIN: usize = 19;
     const CATCH: usize = 40;
     const KIND: usize = 50; // 50 + place in KINDS
-    const KINDS: [(chrome::Tool, &str); 4] = [
+    const KINDS: [(chrome::Tool, &str); 6] = [
         (chrome::Tool::Free, "Freehand"),
         (chrome::Tool::Screen, "Full screen"),
         (chrome::Tool::Words, "Copy words"),
-        (chrome::Tool::Record, "Record video or GIF"),
+        (chrome::Tool::Find, "Find a word on the screen..."),
+        (chrome::Tool::Wide, "Wide sheet, sideways"),
+        (chrome::Tool::Record, "Record a video, GIF, slides or clicks"),
     ];
     let previous = unsafe { GetForegroundWindow() };
     let (takeover, shortcut, snap, magnifier, cursor, icon_only, available_update, updating) = APP.with(|app| {

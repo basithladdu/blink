@@ -612,10 +612,53 @@ pub fn draw(dc: HDC, bounds: RECT, width: u32, height: u32, pixels: &[u8]) {
     }
 }
 
+/// Dots a metre on the screen the pointer is on, where the picture was just taken.
+fn density() -> u32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut x, mut y) = (96u32, 96u32);
+    unsafe {
+        let mut at = windows_sys::Win32::Foundation::POINT::default();
+        windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at);
+        GetDpiForMonitor(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut x, &mut y);
+    }
+    per_metre(x)
+}
+
+fn per_metre(dpi: u32) -> u32 {
+    (dpi.max(96) * 10_000 + 127) / 254
+}
+
+/// The PNG with its dots a metre written into it, right after the size.
+fn with_density(png: &[u8], dots: u32) -> Vec<u8> {
+    const HEAD: usize = 8 + 25;
+    let mut out = png[..HEAD].to_vec();
+    let about = [&dots.to_be_bytes()[..], &dots.to_be_bytes()[..], &[1]].concat();
+    let _ = crate::sheet::chunk(&mut out, b"pHYs", &about);
+    out.extend_from_slice(&png[HEAD..]);
+    out
+}
+
+#[test]
+fn the_picture_says_how_big_it_was_on_the_screen() {
+    let image = RgbaImage::from_pixel(7, 5, image::Rgba([1, 2, 3, 255]));
+    let mut png = Vec::new();
+    crate::render::write_png(&image, &mut png).unwrap();
+    let png = with_density(&png, per_metre(144));
+    assert_eq!(per_metre(96), 3780);
+    assert_eq!(per_metre(144), 5669);
+    assert_eq!(&png[37..41], b"pHYs");
+    assert_eq!(&png[41..45], &5669u32.to_be_bytes());
+    assert_eq!(image::load_from_memory(&png).unwrap().into_rgba8(), image);
+}
+
+/// Outlook and Word size a picture by its dots an inch. Without them a screenshot from a screen at
+/// 150% comes out half as big again, and blurry.
 pub fn copy(owner: HWND, image: &RgbaImage) -> bool {
+    let dots = density();
     unsafe {
         let mut header = info(image.width(), image.height()).bmiHeader;
         header.biHeight = image.height() as i32;
+        (header.biXPelsPerMeter, header.biYPelsPerMeter) = (dots as i32, dots as i32);
         let header_size = size_of::<BITMAPINFOHEADER>();
         let memory = GlobalAlloc(
             GMEM_MOVEABLE | GMEM_ZEROINIT,
@@ -648,7 +691,7 @@ pub fn copy(owner: HWND, image: &RgbaImage) -> bool {
             // CF_DIB transfers ownership to Windows immediately.
             let success = EmptyClipboard() != 0 && !SetClipboardData(CF_DIB, memory).is_null();
             if success {
-                set_png(image);
+                set_png(image, dots);
             }
             CloseClipboard();
             success
@@ -755,11 +798,12 @@ fn clipboard_bitmaps_use_their_palette_or_channel_masks() {
 /// Adds the registered "PNG" clipboard format next to CF_DIB. Apps that read it (browsers,
 /// chat apps, Office) keep transparency, such as a frame's rounded corners; the rest use the
 /// bitmap. Must run while the clipboard is open.
-unsafe fn set_png(image: &RgbaImage) {
+unsafe fn set_png(image: &RgbaImage, dots: u32) {
     let mut bytes = Vec::new();
     if crate::render::write_png(image, &mut bytes).is_err() {
         return;
     }
+    let bytes = with_density(&bytes, dots);
     unsafe {
         let format = RegisterClipboardFormatW(windows_sys::w!("PNG"));
         let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());

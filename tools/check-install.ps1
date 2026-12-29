@@ -76,6 +76,55 @@ $film = @(Get-ChildItem $pictures -Filter *.mp4 -EA 0)
 Check 'a video was recorded and stopped with Win+Shift+S' ($film.Count -eq 1 -and $film[0].Length -gt 5000)
 Remove-Item "$pictures\*.mp4" -EA 0
 
+# A window of our own to look at: slides that change by themselves, a wide sheet, or a button.
+$scene = @'
+param($kind)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'scene'; TopMost = $true; FormBorderStyle = 'None'; StartPosition = 'Manual'; BackColor = 'White'; Bounds = (New-Object Drawing.Rectangle 150, 150, 700, 400) }
+if ($kind -eq 'slides') {
+  $l = New-Object Windows.Forms.Label -Property @{ Dock = 'Fill'; Font = (New-Object Drawing.Font 'Segoe UI', 30); Text = "Slide 1`nWater comes first" }; $f.Controls.Add($l); $script:n = 0
+  $t = New-Object Windows.Forms.Timer -Property @{ Interval = 4000 }; $t.Add_Tick({ $script:n++; if ($script:n -eq 1) { $l.Text = "Slide 2`nThen the soil and the sun" } elseif ($script:n -eq 2) { $l.Text = "Slide 3`nLast of all the harvest" } }); $t.Start()
+} else {
+  $g = New-Object Windows.Forms.DataGridView -Property @{ Dock = 'Fill'; RowHeadersVisible = $false; AllowUserToAddRows = $false; ScrollBars = 'Both'; AllowUserToResizeColumns = $false }
+  foreach ($c in 1..24) { [void]$g.Columns.Add("c$c", "Month $c"); $g.Columns[$c - 1].Width = 70 + 13 * ($c % 5) }
+  foreach ($r in 1..12) { [void]$g.Rows.Add([object[]](1..24 | ForEach-Object { "$($r * 100 + $_ * 7)" })) }
+  # As a spreadsheet does it: the wheel, tilted, goes by whole columns.
+  Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'public class Tilt : System.Windows.Forms.IMessageFilter { public System.Windows.Forms.DataGridView G; public bool PreFilterMessage(ref System.Windows.Forms.Message m) { if (m.Msg != 0x20e) return false; int d = (short)((long)m.WParam >> 16); int at = G.FirstDisplayedScrollingColumnIndex + (d > 0 ? 1 : -1); if (at >= 0 && at < G.ColumnCount) G.FirstDisplayedScrollingColumnIndex = at; return true; } }'
+  $tilt = New-Object Tilt; $tilt.G = $g; [Windows.Forms.Application]::AddMessageFilter($tilt); $f.Controls.Add($g)
+}
+[Windows.Forms.Application]::Run($f)
+'@
+$scene | Set-Content "$env:TEMP\scene.ps1"
+function Scene($kind) { Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-File', "$env:TEMP\scene.ps1", $kind -PassThru; Start-Sleep 5 }
+function New-Shots { @(Get-ChildItem $pictures -Filter *.png | Where-Object { $_.FullName -notin $script:had }) }
+function Size($file) { $i = [Drawing.Image]::FromFile($file.FullName); "$($i.Width)x$($i.Height)"; $i.Dispose() }
+Add-Type -AssemblyName System.Drawing
+# Every slide: three slides, three pictures. The box is drawn a little inside the window.
+$script:had = @(Get-ChildItem $pictures).FullName; $show = Scene 'slides'
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:160,160,840,540 wait:900 "in:290,32,Blink recording" wait:3300 hover:900,300 wait:11000 key:91+16+83 wait:3500 "shot:$Shots\5h-slides.png"
+$new = New-Shots; "slides: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\slide-$($new.IndexOf($_)).png" }
+Check 'every slide was taken once' ($new.Count -ge 1 -and $new.Count -le 3 -and $new.Count -eq 3)
+Stop-Process $show -Force -EA 0
+# Every click: two clicks and a double click inside the box, one outside it.
+$script:had = @(Get-ChildItem $pictures).FullName; $show = Scene 'sheet'
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:160,160,840,540 wait:900 "in:388,32,Blink recording" wait:3500 click:300,300 wait:900 click:500,360 wait:900 click:600,250 wait:60 click:600,250 wait:900 click:900,100 wait:700 key:91+16+83 wait:3500 "shot:$Shots\5i-clicks.png"
+$new = New-Shots; "clicks: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\click-$($new.IndexOf($_)).png" }
+Check 'every click inside the box was taken once' ($new.Count -eq 3)
+# A wide sheet, with Shift held on the Long page tool: every column in one picture.
+$script:had = @(Get-ChildItem $pictures).FullName
+& $try do key:44 need:Blink wait:400 "shot:$Shots\5j-strip.png" click:$env:LONG_AT wait:400 "shot:$Shots\5j-hint.png" down:16 drag:152,152,848,530 up:16 wait:25000 "shot:$Shots\5j-wide.png"
+$new = New-Shots; "wide: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\wide-$($new.IndexOf($_)).png" }
+$wide = if ($new.Count -eq 1) { [int]((Size $new[0]) -split 'x')[0] } else { 0 }
+# 24 columns are 2314 dots wide.
+Check 'a wide sheet became one picture' ($wide -gt 2250 -and $wide -lt 2360)
+# Find a word: Ctrl + F on the capture screen. "Month 3" is on the sheet once.
+& $try do key:44 need:Blink wait:400 key:17+70 wait:1500 "shot:$Shots\5k-ask.png" "front:Find a word on the screen" key:77 key:79 key:78 key:84 key:72 key:32 key:51 key:13 wait:5000 "shot:$Shots\5k-found.png" click:900,700 wait:700 "shot:$Shots\5k-gone.png"
+Stop-Process $show -Force -EA 0
+# What the clipboard says about size, for Outlook and Word.
+$dots = powershell -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; `$d = [Windows.Forms.Clipboard]::GetDataObject(); `$s = `$d.GetData('DeviceIndependentBitmap'); if (`$s) { `$b = `$s.ToArray(); [BitConverter]::ToInt32(`$b, 24) }"
+"dots a metre on the clipboard: $dots"
+$script:had | Out-Null; Get-ChildItem $pictures | Sort-Object LastWriteTime | Select-Object -Skip 2 | Remove-Item
+
 # Paste it, and don't keep the file: the last choice under More.
 $log = Join-Path $Shots 'pasted.txt'; $box = Start-Process $try -ArgumentList 'target', $log -PassThru; Start-Sleep 3
 $before = @(Get-ChildItem $pictures).Count

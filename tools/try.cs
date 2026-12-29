@@ -133,6 +133,7 @@ static class Try {
         for (int i = 1; i < a.Length; i++) {
             var s = a[i].Split(new[] { ':' }, 2);
             if (s[0] == "key") Keys(s[1]);
+            else if (s[0] == "down" || s[0] == "up") keybd_event(byte.Parse(s[1]), 0, s[0] == "up" ? 2u : 0u, UIntPtr.Zero);
             else if (s[0] == "wait") Thread.Sleep(int.Parse(s[1]));
             else if (s[0] == "need") {      // stop unless this program covers the screen: never type into someone's work
                 bool on = false; for (int k = 0; k < 60 && !(on = Covers(s[1])); k++) Thread.Sleep(50);

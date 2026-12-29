@@ -205,7 +205,7 @@ fn size_of_answer(answer: &str) -> Option<(u32, u32)> {
 }
 
 /// A small window with one line to fill in. None when it is closed, or left empty.
-fn question(title: &str, hint: &str, button: &str) -> Option<String> {
+pub(super) fn question(title: &str, hint: &str, button: &str) -> Option<String> {
     const LINE: usize = 100;
     // DWLP_USER: a place for our own pointer, after the answer and the procedure.
     const USER: i32 = 2 * size_of::<usize>() as i32;

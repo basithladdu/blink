@@ -3,6 +3,7 @@
 //! after-capture); each part lives in its own submodule.
 
 mod editor;
+mod find;
 mod long;
 mod more;
 mod overlay;
@@ -10,6 +11,7 @@ mod pin;
 mod hear;
 mod rec;
 mod shortcut;
+mod steps;
 mod thumb;
 mod tray;
 
@@ -86,6 +88,8 @@ const REC_DONE: u32 = WM_APP + 10;
 const SETTINGS_SAVED: u32 = WM_APP + 11;
 /// What the More menu was asked for is made.
 const MORE_DONE: u32 = WM_APP + 12;
+/// The words on the screen are read.
+const FOUND: u32 = WM_APP + 13;
 /// The title of the window in front when the last capture began.
 static TITLE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()); }
@@ -698,6 +702,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 LONG_DONE => {
                     long::finished();
                     thumb::back();
+                    return 0;
+                }
+                FOUND => {
+                    find::finished();
+                    return 0;
+                }
+                WM_TIMER if wp == find::TIMER => {
+                    find::tick();
                     return 0;
                 }
                 REC_DONE => {

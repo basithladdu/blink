@@ -59,6 +59,7 @@ pub fn generate(out: &Path) {
         "Could not copy the words. Try again.",
         "Could not take the long page.",
         "Nothing scrolled there. Pick Long page, then click the part that scrolls.",
+        "Nothing scrolled sideways there. Click the sheet itself.",
         "The page changed while scrolling, so the picture stops there.",
         "This page is very long, so the picture stops there.",
         "Could not copy the long page. It is in the gallery.",
@@ -79,14 +80,15 @@ pub fn generate(out: &Path) {
     writeln!(rust, "#[cfg(windows)]\nconst SAYS: [(&str, &str, f32); {}] = {says:?};", says.len()).unwrap();
     for (name, label) in [("COPY", "Copy"), ("SAVE", "Save"), ("EDIT", "Edit"), ("ADD", "Add"), ("SHOTS_HINT", "Drag the next one. Press Enter or click here to copy them all."), ("ACTIVATE_CAPTURE", "Click or drag to activate"),
         ("SEVERAL_HINT", "Drag a box for each picture. Press Enter when you are done."),
-        ("LONG_HINT", "Click the page, or drag a box over the part that scrolls."),
+        ("LONG_HINT", "Click the page, or drag a box over what scrolls. Hold Shift to go sideways, for a wide sheet."),
         ("LONG_BUSY", "Scrolling and joining. Press Esc to stop."),
         ("T_AREA", "Area or window"), ("T_FREE", "Freehand"), ("T_SCREEN", "Full screen"), ("T_ALL", "All screens"),
-        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_PAGE", "Whole web page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over words or a QR code. The text is copied."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
+        ("T_AGAIN", "Same area"), ("T_LONG", "Long page"), ("T_PAGE", "Whole web page"), ("T_WORDS", "Copy words"), ("WORDS_HINT", "Drag a box over words or a QR code. The text is copied. Ctrl + F finds a word on the screen."),
+        ("WIDE_HINT", "Click the sheet, or drag a box over the part that scrolls sideways."), ("T_SEVERAL", "Several"), ("T_DELAY", "In 3 seconds"),
         ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
         ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin"),
         ("T_RECORD", "Record"), ("RECORD_HINT", "Click a window, or drag a box over what you want to record."),
-        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
+        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_SLIDES", "Every slide"), ("REC_CLICKS", "Every click"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
         ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("DELETE", "Delete"), ("MORE", "More")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);

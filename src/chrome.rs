@@ -367,6 +367,11 @@ pub fn long_hint(scale: f32) -> Sprite {
 }
 
 #[cfg(windows)]
+pub fn wide_hint(scale: f32) -> Sprite {
+    notice(scale, WIDE_HINT)
+}
+
+#[cfg(windows)]
 pub fn words_hint(scale: f32) -> Sprite {
     notice(scale, WORDS_HINT)
 }
@@ -417,6 +422,10 @@ pub enum Tool {
     All,
     Again,
     Long,
+    /// Long page, but sideways. Not a button: Shift, or the menu by the clock.
+    Wide,
+    /// Marks a word on the screen. Not a button either.
+    Find,
     /// The web page in front, from its first line to its last.
     Page,
     Words,
@@ -440,9 +449,9 @@ impl Tool {
             Tool::Screen => T_SCREEN,
             Tool::All => T_ALL,
             Tool::Again => T_AGAIN,
-            Tool::Long => T_LONG,
+            Tool::Long | Tool::Wide => T_LONG,
             Tool::Page => T_PAGE,
-            Tool::Words => T_WORDS,
+            Tool::Words | Tool::Find => T_WORDS,
             Tool::Record => T_RECORD,
             Tool::Several => T_SEVERAL,
             Tool::Delay => T_DELAY,
@@ -732,6 +741,10 @@ fn play_mark(scale: f32) -> Sprite {
 pub enum RecPart {
     Video,
     Gif,
+    /// A picture each time the slide changes.
+    Slides,
+    /// A picture at every click.
+    Clicks,
     Cancel,
     Stop,
     Pause,
@@ -749,6 +762,8 @@ pub struct RecLook {
     pub paused: bool,
     pub sound: bool,
     pub mic: bool,
+    /// It takes pictures, so it counts those and not the seconds.
+    pub counts: bool,
 }
 
 /// Where Stop begins, after the red dot and the time.
@@ -758,7 +773,7 @@ const REC_CLOCK: f32 = 74.;
 const REC_PAD: f32 = 12.;
 
 #[cfg(windows)]
-fn rec_row(RecLook { recording, paused, sound, mic }: RecLook) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
+fn rec_row(RecLook { recording, paused, sound, mic, .. }: RecLook) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
     let (parts, labels, from): (&'static [RecPart], _, _) = if recording {
         if paused {
             (&[RecPart::Stop, RecPart::Resume], vec![REC_STOP, REC_RESUME], REC_CLOCK)
@@ -767,8 +782,8 @@ fn rec_row(RecLook { recording, paused, sound, mic }: RecLook) -> (&'static [Rec
         }
     } else {
         (
-            &[RecPart::Video, RecPart::Gif, RecPart::Sound, RecPart::Mic, RecPart::Cancel],
-            vec![REC_VIDEO, REC_GIF, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, REC_CANCEL],
+            &[RecPart::Video, RecPart::Gif, RecPart::Slides, RecPart::Clicks, RecPart::Sound, RecPart::Mic, RecPart::Cancel],
+            vec![REC_VIDEO, REC_GIF, REC_SLIDES, REC_CLICKS, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, REC_CANCEL],
             0.,
         )
     };
@@ -797,7 +812,7 @@ pub fn rec_bar(scale: f32, seconds: u64, look: RecLook, hot: Option<RecPart>) ->
     let (width, height) = (x + w + BAR_PAD, BUTTON_H + 2. * BAR_PAD);
     let mut body = String::new();
     if look.recording {
-        let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+        let time = if look.counts { seconds.to_string() } else { format!("{}:{:02}", seconds / 60, seconds % 60) };
         body += if look.paused {
             r##"<path d="M14 15h3v10h-3zM19 15h3v10h-3z" fill="#1c1830"/>"##
         } else {
@@ -818,6 +833,20 @@ pub fn rec_bar(scale: f32, seconds: u64, look: RecLook, hot: Option<RecPart>) ->
         body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., letters_on(fill, INK), label.0);
     }
     sprite(&bright_panel(width, height, 12., true, &body), width, height, scale, SHADOW)
+}
+
+/// A yellow frame around a word that was found, dark at its edges so it shows on any colour.
+#[cfg(windows)]
+pub fn found_frame(width: u32, height: u32, line: u32) -> Sprite {
+    let mut rgba = vec![0; (width * height * 4) as usize];
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let edge = x.min(y).min(width - 1 - x).min(height - 1 - y);
+        if edge < line {
+            *pixel = if edge == 0 || edge + 1 == line { [0x1c, 0x18, 0x30, 255] } else { [0xff, 0xb8, 0x1c, 255] };
+        }
+    }
+    Sprite { width, height, rgba, inset: 0 }
 }
 
 /// One side of the line around what is being recorded.
@@ -1045,6 +1074,19 @@ pub fn marker_on(rgb: [u8; 3]) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// At 150% a laptop's screen is 910 of these wide.
+    #[cfg(windows)]
+    #[test]
+    fn the_recording_bar_fits_a_small_laptop() {
+        let (parts, _, spans) = rec_row(RecLook::default());
+        for (part, (x, w)) in parts.iter().zip(&spans) {
+            println!("bar {part:?} {x} {w}");
+        }
+        let (x, w) = spans.last().unwrap();
+        assert!(x + w + 2. * (BAR_PAD + SHADOW) < 880.);
+    }
+
 
     /// A changed message that is not in the list would go to the tray, where many never see it.
     #[cfg(windows)]

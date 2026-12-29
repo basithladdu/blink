@@ -6,7 +6,7 @@ use chrome::{RecLook, RecPart};
 use hear::Ears;
 use std::{
     path::Path,
-    sync::{Mutex, atomic::{AtomicBool, Ordering}, mpsc},
+    sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc},
     time::{Duration, Instant},
 };
 use windows::{Win32::Media::MediaFoundation::*, core::{GUID, HRESULT, Interface}};
@@ -39,6 +39,15 @@ const ESCAPE: i32 = 1;
 const CLOCK: usize = 1;
 const COUNT: usize = 2;
 
+/// What the bar makes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum What {
+    Video,
+    Gif,
+    Slides,
+    Clicks,
+}
+
 struct Rec {
     bar: HWND,
     edges: Vec<HWND>,
@@ -49,8 +58,10 @@ struct Rec {
     pressed: Option<RecPart>,
     /// When the recording began; none while the bar still asks what to make.
     began: Option<Instant>,
-    /// Seconds left before it begins, and whether a GIF was asked for.
-    counting: Option<(u8, bool)>,
+    /// Seconds left before it begins, and what was asked for.
+    counting: Option<(u8, What)>,
+    /// It takes pictures, so the bar counts those.
+    counts: bool,
     /// When Pause was pressed.
     paused: Option<Instant>,
     /// Seconds on the bar.
@@ -68,8 +79,10 @@ static PAUSE: AtomicBool = AtomicBool::new(false);
 /// What is heard. Both are off until switched on, and off again when Blink starts anew.
 static SOUND: AtomicBool = AtomicBool::new(false);
 static MIC: AtomicBool = AtomicBool::new(false);
+/// Pictures taken so far.
+static TAKEN: AtomicUsize = AtomicUsize::new(0);
 /// The finished file with its first picture, or what went wrong.
-static DONE: Mutex<Option<Result<(PathBuf, RgbaImage), String>>> = Mutex::new(None);
+static DONE: Mutex<Option<Result<(Vec<PathBuf>, RgbaImage), String>>> = Mutex::new(None);
 
 impl Rec {
     fn look(&self) -> RecLook {
@@ -78,6 +91,7 @@ impl Rec {
             paused: self.paused.is_some(),
             sound: SOUND.load(Ordering::Acquire),
             mic: MIC.load(Ordering::Acquire),
+            counts: self.counts,
         }
     }
 }
@@ -169,7 +183,7 @@ pub(super) fn choose(area: RECT, target: HWND) {
         .collect();
     REC.with(|rec| {
         *rec.borrow_mut() = Some(Rec {
-            bar, edges, area, scale, hot: None, pressed: None, began: None, counting: None, paused: None, shown: 0, ending: false, target, worker: None,
+            bar, edges, area, scale, hot: None, pressed: None, began: None, counting: None, counts: false, paused: None, shown: 0, ending: false, target, worker: None,
         });
     });
     // Only until the recording starts: after that Esc belongs to the app being recorded.
@@ -198,9 +212,9 @@ fn draw(place: bool) {
 }
 
 /// Three seconds to get ready, with the number in the middle of what will be recorded.
-fn count(gif: bool) {
+fn count(what: What) {
     if let Some(bar) = with(|rec| {
-        (rec.counting, rec.hot, rec.pressed) = (Some((3, gif)), None, None);
+        (rec.counting, rec.hot, rec.pressed) = (Some((3, what)), None, None);
         rec.bar
     }) {
         unsafe { SetTimer(bar, COUNT, 1000, None) };
@@ -218,10 +232,10 @@ fn show_count(left: u8) {
 
 /// One second less. At zero the recording begins.
 fn count_tick(bar: HWND) {
-    let Some((left, gif)) = with(|rec| {
-        let (left, gif) = rec.counting?;
-        rec.counting = (left > 1).then_some((left - 1, gif));
-        Some((left - 1, gif))
+    let Some((left, what)) = with(|rec| {
+        let (left, what) = rec.counting?;
+        rec.counting = (left > 1).then_some((left - 1, what));
+        Some((left - 1, what))
     }).flatten() else {
         return;
     };
@@ -229,7 +243,7 @@ fn count_tick(bar: HWND) {
         return show_count(left);
     }
     unsafe { KillTimer(bar, COUNT) };
-    begin(gif);
+    begin(what);
 }
 
 /// Pauses, or goes on. The time in between is not in the file.
@@ -259,14 +273,16 @@ fn waited() -> Duration {
     from.elapsed()
 }
 
-fn begin(gif: bool) {
+fn begin(what: What) {
     STOP.store(false, Ordering::Release);
     PAUSE.store(false, Ordering::Release);
+    TAKEN.store(0, Ordering::Release);
     let tray = APP.with(|app| app.borrow().tray) as usize;
-    let Some((bar, area)) = with(|rec| {
+    let Some((bar, area, scale)) = with(|rec| {
         rec.began = Some(Instant::now());
+        rec.counts = matches!(what, What::Slides | What::Clicks);
         (rec.hot, rec.pressed) = (None, None);
-        (rec.bar, rec.area)
+        (rec.bar, rec.area, rec.scale)
     }) else {
         return;
     };
@@ -275,8 +291,15 @@ fn begin(gif: bool) {
         SetTimer(bar, CLOCK, 200, None);
     }
     draw(true);
+    let own = bar as usize;
     let worker = std::thread::spawn(move || {
-        let made = record(area, gif);
+        let made = match what {
+            What::Video | What::Gif => record(area, what == What::Gif).map(|(file, first)| (vec![file], first)),
+            _ => Eye::new(area).ok_or_else(|| FAILED.to_owned()).and_then(|mut eye| {
+                let stop = || STOP.load(Ordering::Acquire);
+                steps::take(&mut eye, what == What::Clicks, own, scale, stop, waited, |n| TAKEN.store(n, Ordering::Release))
+            }),
+        };
         *DONE.lock().unwrap() = Some(made);
         unsafe { PostMessageW(tray as HWND, REC_DONE, 0, 0) };
     });
@@ -326,9 +349,16 @@ pub(super) fn finished() {
     let Some(made) = DONE.lock().unwrap().take() else { return };
     let target = clear().map_or(null_mut(), |rec| rec.target);
     match made {
-        Ok((path, first)) => {
+        Ok((files, first)) if files.len() == 1 && is_film(&files[0]) => {
             crate::sound::play(crate::sound::Cue::Done);
-            thumb::after_film(path, first, target);
+            thumb::after_film(files.into_iter().next().unwrap(), first, target);
+        }
+        Ok((files, first)) => {
+            crate::sound::play(crate::sound::Cue::Done);
+            let count = if files.len() == 1 { "1 picture".to_owned() } else { format!("{} pictures", files.len()) };
+            let copied = pixels::copy_files(APP.with(|app| app.borrow().tray), &files);
+            thumb::after_made(files, first, false, copied, target);
+            tell(&format!("{count} taken. For a guide with numbered steps: More, For a report or a guide, Word file."));
         }
         Err(message) => {
             notify_error(&message);
@@ -369,8 +399,10 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let pressed = with(|rec| rec.pressed.take()).flatten();
             if on.is_some() && on == pressed {
                 match on.unwrap() {
-                    RecPart::Video => count(false),
-                    RecPart::Gif => count(true),
+                    RecPart::Video => count(What::Video),
+                    RecPart::Gif => count(What::Gif),
+                    RecPart::Slides => count(What::Slides),
+                    RecPart::Clicks => count(What::Clicks),
                     RecPart::Pause | RecPart::Resume => pause(),
                     what @ (RecPart::Sound | RecPart::Mic) => {
                         let switch = if what == RecPart::Mic { &MIC } else { &SOUND };
@@ -389,7 +421,7 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_TIMER if wp == COUNT => count_tick(hwnd),
         WM_TIMER if wp == CLOCK => {
             let changed = with(|rec| {
-                let now = if rec.paused.is_some() { rec.shown } else { rec.began.map_or(0, |began| began.elapsed().as_secs()) };
+                let now = if rec.counts { TAKEN.load(Ordering::Acquire) as u64 } else if rec.paused.is_some() { rec.shown } else { rec.began.map_or(0, |began| began.elapsed().as_secs()) };
                 !rec.ending && std::mem::replace(&mut rec.shown, now) != now
             });
             // The button goes dark again once the pointer has left the bar.
@@ -419,10 +451,10 @@ fn hover(now: Option<RecPart>) {
 }
 
 /// Looks at one part of the screen again and again.
-struct Eye {
+pub(super) struct Eye {
     screen: HDC,
     frame: pixels::CaptureFrame,
-    area: RECT,
+    pub(super) area: RECT,
 }
 
 impl Eye {
@@ -434,12 +466,23 @@ impl Eye {
     /// The area now, as top-down BGRA with the pointer in it. None while the screen cannot be
     /// read, as when Windows asks for permission.
     fn look(&mut self) -> Option<&[u8]> {
+        self.see(true)
+    }
+
+    /// The same without the pointer.
+    pub(super) fn plain(&mut self) -> Option<&[u8]> {
+        self.see(false)
+    }
+
+    fn see(&mut self, pointer: bool) -> Option<&[u8]> {
         let RECT { left, top, right, bottom } = self.area;
         unsafe {
             if BitBlt(self.frame.dc, 0, 0, right - left, bottom - top, self.screen, left, top, SRCCOPY) == 0 {
                 return None;
             }
-            pixels::draw_cursor(self.frame.dc, left, top);
+            if pointer {
+                pixels::draw_cursor(self.frame.dc, left, top);
+            }
         }
         Some(self.frame.pixels_mut())
     }
@@ -451,7 +494,7 @@ impl Drop for Eye {
     }
 }
 
-fn picture(bgra: &[u8], w: u32, h: u32) -> RgbaImage {
+pub(super) fn picture(bgra: &[u8], w: u32, h: u32) -> RgbaImage {
     let rgba = bgra.as_chunks::<4>().0.iter().flat_map(|&[b, g, r, _]| [r, g, b, 255]).collect();
     RgbaImage::from_raw(w, h, rgba).expect("a whole picture")
 }

@@ -78,7 +78,7 @@ fn about(width: u32, height: u32) -> Vec<u8> {
     all
 }
 
-fn chunk(file: &mut impl Write, kind: &[u8; 4], bytes: &[u8]) -> io::Result<()> {
+pub fn chunk(file: &mut impl Write, kind: &[u8; 4], bytes: &[u8]) -> io::Result<()> {
     let all = [&kind[..], bytes].concat();
     file.write_all(&(bytes.len() as u32).to_be_bytes())?;
     file.write_all(&all)?;

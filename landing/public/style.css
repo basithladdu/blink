@@ -349,7 +349,8 @@ button{line-height:1.2}
 .proof{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px 34px;align-items:center;margin-top:38px;padding:24px;background:#fff4d9;border-radius:18px}
 .proof h3{margin-top:0;font-size:1.7rem}
 .how{margin:14px 0;padding-left:1.3em}.how li{padding:6px 0;border:0}
-#safe{width:min(620px,100% - 32px)}
+#safe{width:min(760px,100% - 32px)}#safe .go{display:flex;gap:12px}#safe .go>*{flex:1;margin:0}#safe .warn{max-width:500px}
+@media (max-width:620px){#safe .go{flex-direction:column}}
 .phone{display:none}@media (hover:none) and (pointer:coarse){.phone{display:block}}
 #safe h2{font-size:clamp(1.5rem,5vw,1.9rem)}
 .warn{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}

@@ -16,14 +16,23 @@ pub enum Action {
     Copy,
     Save,
     Edit,
+    /// Keep the picture on top of the other windows.
+    #[cfg(windows)]
+    Pin,
+    /// Copy the words in it as text.
+    #[cfg(windows)]
+    Words,
     /// Keep this selection and pick another one on the same frozen screen.
     #[cfg(windows)]
     Add,
+    /// Leaves without a screenshot.
+    #[cfg(windows)]
+    Close,
 }
 
 impl Action {
     #[cfg(windows)]
-    pub const ALL: [Action; 4] = [Action::Copy, Action::Save, Action::Edit, Action::Add];
+    pub const ALL: [Action; 7] = [Action::Copy, Action::Save, Action::Edit, Action::Pin, Action::Words, Action::Add, Action::Close];
     #[cfg(not(windows))]
     pub const ALL: [Action; 3] = [Action::Copy, Action::Save, Action::Edit];
 
@@ -34,7 +43,13 @@ impl Action {
             Self::Save => SAVE,
             Self::Edit => EDIT,
             #[cfg(windows)]
+            Self::Pin => PIN,
+            #[cfg(windows)]
+            Self::Words => T_WORDS,
+            #[cfg(windows)]
             Self::Add => ADD,
+            #[cfg(windows)]
+            Self::Close => ("", 0.),
         }
     }
 
@@ -45,7 +60,13 @@ impl Action {
             Action::Save => "download.svg",
             Action::Edit => "pen.svg",
             #[cfg(windows)]
+            Action::Pin => "pin.svg",
+            #[cfg(windows)]
+            Action::Words => "scan-text.svg",
+            #[cfg(windows)]
             Action::Add => "plus.svg",
+            #[cfg(windows)]
+            Action::Close => "close.svg",
         }
     }
 }
@@ -73,7 +94,10 @@ pub fn cycle_focus(focus: Option<usize>, count: usize, back: bool) -> usize {
     }
 }
 
-const ICONS: [(&str, &str); 4] = [
+const ICONS: [(&str, &str); 7] = [
+    ("close.svg", include_str!("../assets/icons/close.svg")),
+    ("pin.svg", include_str!("../assets/icons/pin.svg")),
+    ("scan-text.svg", include_str!("../assets/icons/scan-text.svg")),
     ("plus.svg", include_str!("../assets/icons/plus.svg")),
     ("copy.svg", include_str!("../assets/icons/copy.svg")),
     ("download.svg", include_str!("../assets/icons/download.svg")),
@@ -82,12 +106,14 @@ const ICONS: [(&str, &str); 4] = [
 
 // The editor's tokens (editor_ui.rs): text, secondary text and the accent.
 const TEXT: &str = "#fafafa";
-const SUBTLE: &str = "#ababb4";
-/// Keyboard focus: a neutral ring that reads on the panel and on the burgundy primary button.
+const SUBTLE: &str = "#bdb8cf";
+/// Letters on yellow.
+const INK: &str = "#1c1830";
+/// Keyboard focus: a neutral ring that reads on the panel and on the yellow primary button.
 const FOCUS_RING: &str = "#fafafa99";
-/// Button fills: hover and pressed, for the primary (burgundy) and ghost buttons.
-const PRIMARY_HOVER: &str = "#b43e64";
-const PRIMARY_PRESSED: &str = "#7d2142";
+/// Button fills: hover and pressed, for the primary (yellow) and ghost buttons.
+const PRIMARY_HOVER: &str = "#ffc94d";
+const PRIMARY_PRESSED: &str = "#e88f00";
 const GHOST_HOVER: &str = "#80808a26";
 const GHOST_PRESSED: &str = "#80808a40";
 /// The bar's shadow margin, logical pixels: it floats over any screenshot, light or dark.
@@ -140,6 +166,8 @@ const ICON_ONLY_W: f32 = 36.;
 /// An action button's width: padding, icon, gap, label, padding; or the icon-only width.
 pub fn button_width(action: Action, buttons: Buttons) -> f32 {
     match buttons {
+        // The cross needs no word.
+        Buttons::Labeled if action.label_art().0.is_empty() => ICON_ONLY_W,
         Buttons::Labeled => {
             BUTTON_PAD_ICON + BUTTON_ICON + BUTTON_GAP + action.label_art().1.ceil() + BUTTON_PAD_LABEL
         }
@@ -254,13 +282,14 @@ fn bar_buttons(buttons: Buttons, hover: Option<usize>, focus: Option<usize>, pre
             body += &focus_ring(x, BAR_PAD, bw, BUTTON_H);
         }
         let icon_y = BAR_PAD + (BUTTON_H - BUTTON_ICON) / 2.;
-        if buttons == Buttons::IconOnly {
-            body += &icon_svg(icon, x + (bw - BUTTON_ICON) / 2., icon_y, BUTTON_ICON, TEXT);
+        let ink = if primary { INK } else { TEXT };
+        if buttons == Buttons::IconOnly || label.is_empty() {
+            body += &icon_svg(icon, x + (bw - BUTTON_ICON) / 2., icon_y, BUTTON_ICON, ink);
             continue;
         }
-        body += &icon_svg(icon, x + BUTTON_PAD_ICON, icon_y, BUTTON_ICON, TEXT);
+        body += &icon_svg(icon, x + BUTTON_PAD_ICON, icon_y, BUTTON_ICON, ink);
         body += &format!(
-            r#"<path transform="translate({} {})" fill="{TEXT}" d="{label}"/>"#,
+            r#"<path transform="translate({} {})" fill="{ink}" d="{label}"/>"#,
             x + BUTTON_PAD_ICON + BUTTON_ICON + BUTTON_GAP,
             BAR_PAD + BUTTON_H / 2. + 5.
         );
@@ -388,7 +417,13 @@ pub enum Tool {
     Record,
     Several,
     Delay,
+    /// Leaves without a screenshot, as Esc does.
+    Close,
 }
+
+/// A cross, drawn where a word would be.
+#[cfg(windows)]
+const T_CLOSE: (&str, f32) = ("M1.1-9 5-5.100 8.900-9 9.900-8 6-4.100 9.900-.200 8.900.800 5-3.100 1.100.800.100-.200 4-4.100.100-8z", 10.);
 
 #[cfg(windows)]
 impl Tool {
@@ -405,8 +440,15 @@ impl Tool {
             Tool::Record => T_RECORD,
             Tool::Several => T_SEVERAL,
             Tool::Delay => T_DELAY,
+            Tool::Close => T_CLOSE,
         }
     }
+}
+
+/// The colour of the letters on a button filled with `fill`.
+#[cfg(windows)]
+fn letters_on(fill: Option<&str>) -> &'static str {
+    if matches!(fill, Some("url(#primary)" | PRIMARY_HOVER | PRIMARY_PRESSED)) { INK } else { TEXT }
 }
 
 /// A row of text buttons in a panel: where each starts and how wide it is, logical pixels.
@@ -427,10 +469,12 @@ fn row_spans(labels: &[(&'static str, f32)], pad: f32) -> Vec<(f32, f32)> {
 fn row_svg(labels: &[(&'static str, f32)], pad: f32, y: f32, lit: impl Fn(usize) -> Option<&'static str>) -> String {
     let mut body = String::new();
     for (i, ((path, _), (x, w))) in labels.iter().zip(row_spans(labels, pad)).enumerate() {
-        if let Some(fill) = lit(i) {
+        let fill = lit(i);
+        if let Some(fill) = fill {
             body += &format!(r#"<rect x="{x}" y="{y}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
         }
-        body += &format!(r#"<path transform="translate({} {})" fill="{TEXT}" d="{path}"/>"#, x + pad, y + BUTTON_H / 2. + 5.);
+        let ink = letters_on(fill);
+        body += &format!(r#"<path transform="translate({} {})" fill="{ink}" d="{path}"/>"#, x + pad, y + BUTTON_H / 2. + 5.);
     }
     body
 }
@@ -597,7 +641,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, kind: ThumbK
     let parts = thumb_parts(kind);
     let labels: Vec<_> = parts.iter().map(|p| p.1).collect();
     let mut body = format!(
-        r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#141416"/>"##,
+        r##"<rect x="{}" y="{}" width="{}" height="{}" rx="6" fill="#120f22"/>"##,
         THUMB_BOX.0, THUMB_BOX.1, w - 2. * THUMB_BOX.0, THUMB_BOX.2
     );
     let (tip, advance) = if count > 1 { THUMB_TIP_ALL } else { THUMB_TIP };
@@ -653,7 +697,7 @@ pub fn thumb(scale: f32, smalls: &[image::RgbaImage], count: usize, kind: ThumbK
 
 #[cfg(windows)]
 fn cross(scale: f32, hot: bool) -> Sprite {
-    let fill = if hot { PRIMARY_PRESSED } else { "#1f1f22" };
+    let fill = if hot { PRIMARY_PRESSED } else { INK };
     sprite(
         &format!(r##"<circle cx="10" cy="10" r="10" fill="{fill}"/><path d="M6.800 6.800l6.400 6.400M13.200 6.800l-6.400 6.400" stroke="{TEXT}" stroke-width="1.500" stroke-linecap="round"/>"##),
         20., 20., scale, 0.,
@@ -663,7 +707,7 @@ fn cross(scale: f32, hot: bool) -> Sprite {
 #[cfg(windows)]
 fn play_mark(scale: f32) -> Sprite {
     sprite(
-        &format!(r##"<circle cx="20" cy="20" r="20" fill="#141416" fill-opacity="0.8"/><path d="M15.500 12.500v15l12-7.500z" fill="{TEXT}"/>"##),
+        &format!(r##"<circle cx="20" cy="20" r="20" fill="#1c1830" fill-opacity="0.8"/><path d="M15.500 12.500v15l12-7.500z" fill="{TEXT}"/>"##),
         40., 40., scale, 0.,
     )
 }
@@ -676,6 +720,21 @@ pub enum RecPart {
     Gif,
     Cancel,
     Stop,
+    Pause,
+    Resume,
+    /// Switches what the PC plays on or off.
+    Sound,
+    Mic,
+}
+
+/// What the recording bar shows besides the time.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RecLook {
+    pub recording: bool,
+    pub paused: bool,
+    pub sound: bool,
+    pub mic: bool,
 }
 
 /// Where Stop begins, after the red dot and the time.
@@ -685,11 +744,19 @@ const REC_CLOCK: f32 = 74.;
 const REC_PAD: f32 = 12.;
 
 #[cfg(windows)]
-fn rec_row(recording: bool) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
+fn rec_row(RecLook { recording, paused, sound, mic }: RecLook) -> (&'static [RecPart], Vec<(&'static str, f32)>, Vec<(f32, f32)>) {
     let (parts, labels, from): (&'static [RecPart], _, _) = if recording {
-        (&[RecPart::Stop], vec![REC_STOP], REC_CLOCK)
+        if paused {
+            (&[RecPart::Stop, RecPart::Resume], vec![REC_STOP, REC_RESUME], REC_CLOCK)
+        } else {
+            (&[RecPart::Stop, RecPart::Pause], vec![REC_STOP, REC_PAUSE], REC_CLOCK)
+        }
     } else {
-        (&[RecPart::Video, RecPart::Gif, RecPart::Cancel], vec![REC_VIDEO, REC_GIF, REC_CANCEL], 0.)
+        (
+            &[RecPart::Video, RecPart::Gif, RecPart::Sound, RecPart::Mic, RecPart::Cancel],
+            vec![REC_VIDEO, REC_GIF, if sound { SOUND_ON } else { SOUND_OFF }, if mic { MIC_ON } else { MIC_OFF }, REC_CANCEL],
+            0.,
+        )
     };
     let spans = row_spans(&labels, REC_PAD).into_iter().map(|(x, w)| (x + from, w)).collect();
     (parts, labels, spans)
@@ -697,8 +764,8 @@ fn rec_row(recording: bool) -> (&'static [RecPart], Vec<(&'static str, f32)>, Ve
 
 /// The button under `p`, in physical pixels from the bar's corner.
 #[cfg(windows)]
-pub fn rec_part(scale: f32, recording: bool, p: (i32, i32)) -> Option<RecPart> {
-    let (parts, _, spans) = rec_row(recording);
+pub fn rec_part(scale: f32, look: RecLook, p: (i32, i32)) -> Option<RecPart> {
+    let (parts, _, spans) = rec_row(look);
     row_at(&spans, BAR_PAD, scale, p).map(|i| parts[i])
 }
 
@@ -710,14 +777,18 @@ pub fn rec_inset(scale: f32) -> i32 {
 
 /// The recording bar: what to make, or once `seconds` count, the time and Stop.
 #[cfg(windows)]
-pub fn rec_bar(scale: f32, seconds: Option<u64>, hot: Option<RecPart>) -> Sprite {
-    let (parts, labels, spans) = rec_row(seconds.is_some());
+pub fn rec_bar(scale: f32, seconds: u64, look: RecLook, hot: Option<RecPart>) -> Sprite {
+    let (parts, labels, spans) = rec_row(look);
     let (x, w) = *spans.last().unwrap();
     let (width, height) = (x + w + BAR_PAD, BUTTON_H + 2. * BAR_PAD);
     let mut body = String::new();
-    if let Some(seconds) = seconds {
+    if look.recording {
         let time = format!("{}:{:02}", seconds / 60, seconds % 60);
-        body += r##"<circle cx="18" cy="20" r="5" fill="#ff3b30"/>"##;
+        body += if look.paused {
+            r##"<path d="M14 15h3v10h-3zM19 15h3v10h-3z" fill="#bdb8cf"/>"##
+        } else {
+            r##"<circle cx="18" cy="20" r="5" fill="#ff3b30"/>"##
+        };
         body += &number_paths(&time, 32., 24.5, 12., TEXT, &BADGE_GLYPHS);
     }
     for (i, (label, (x, w))) in labels.iter().zip(&spans).enumerate() {
@@ -730,7 +801,7 @@ pub fn rec_bar(scale: f32, seconds: Option<u64>, hot: Option<RecPart>) -> Sprite
         if let Some(fill) = fill {
             body += &format!(r#"<rect x="{x}" y="{BAR_PAD}" width="{w}" height="{BUTTON_H}" rx="8" fill="{fill}"/>"#);
         }
-        body += &format!(r#"<path transform="translate({} {})" fill="{TEXT}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., label.0);
+        body += &format!(r#"<path transform="translate({} {})" fill="{}" d="{}"/>"#, x + REC_PAD, BAR_PAD + BUTTON_H / 2. + 5., letters_on(fill), label.0);
     }
     sprite(&panel(width, height, 12., true, &body), width, height, scale, SHADOW)
 }
@@ -750,7 +821,7 @@ pub fn on_pin_close(scale: f32, size: (i32, i32), p: (i32, i32)) -> bool {
 
 /// A pinned picture at `size` physical pixels, with a thin edge, and a cross while `hot`.
 #[cfg(windows)]
-pub fn pin(scale: f32, picture: &image::RgbaImage, (w, h): (u32, u32), hot: bool, on_cross: bool) -> Sprite {
+pub fn pin(scale: f32, picture: &image::RgbaImage, (w, h): (u32, u32), hot: bool, on_cross: bool, solid: f32) -> Sprite {
     let mut rgba = if picture.dimensions() == (w, h) {
         picture.clone()
     } else {
@@ -771,6 +842,10 @@ pub fn pin(scale: f32, picture: &image::RgbaImage, (w, h): (u32, u32), hot: bool
     let gap = (4. * scale) as u32;
     if hot && w >= cross.width + gap && h >= cross.height + gap {
         over(&mut out, &cross, (w - cross.width - gap) as i32, gap as i32);
+    }
+    if solid < 1. {
+        // Every part, as the colours are already multiplied by how solid they are.
+        out.rgba.iter_mut().for_each(|v| *v = (f32::from(*v) * solid).round() as u8);
     }
     out
 }
@@ -879,8 +954,8 @@ pub fn logo_colored(px: u32, color: &str) -> Sprite {
 
 /// Gradients and the shadow filter the panel and its buttons refer to.
 const DEFS: &str = r##"<defs>
-<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2e31"/><stop offset="1" stop-color="#1f1f22"/></linearGradient>
-<linearGradient id="primary" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a43459"/><stop offset="1" stop-color="#8d264a"/></linearGradient>
+<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2443"/><stop offset="1" stop-color="#1c1830"/></linearGradient>
+<linearGradient id="primary" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbb518"/><stop offset="1" stop-color="#fbb518"/></linearGradient>
 <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.2"/><feDropShadow dx="0" dy="6" stdDeviation="6" flood-opacity="0.28"/></filter>
 </defs>"##;
 
@@ -930,6 +1005,13 @@ fn sprite(body: &str, w: f32, h: f32, scale: f32, margin: f32) -> Sprite {
         rgba: pixmap.take(),
         inset: inset as i32,
     }
+}
+
+/// Blink's face over its yellow. `sad` is the one with the puppy eyes.
+pub fn face(scale: f32, sad: bool) -> Sprite {
+    let art = if sad { include_str!("../assets/face/puppy.svg") } else { include_str!("../assets/face/glad.svg") };
+    let art = art.replacen("<svg ", r#"<svg width="110" height="80" "#, 1);
+    sprite(&format!(r##"<rect width="110" height="80" fill="#fbb518"/>{art}"##), 110., 80., scale, 0.)
 }
 
 /// Black or white, whichever stands out on a pixel of this color: the magnifier's center
@@ -1006,9 +1088,11 @@ mod tests {
             let (left, right) = ((x * k) as u32 + sprite.inset as u32, ((x + w) * k) as u32 + sprite.inset as u32);
             let ink: Vec<u32> = (left..right)
                 .filter(|&px| {
-                    (0..sprite.height).any(|py| {
+                    // The middle of the button, clear of its round corners.
+                    (sprite.height * 2 / 5..sprite.height * 3 / 5).any(|py| {
                         let p = &sprite.rgba[((py * sprite.width + px) * 4) as usize..][..4];
-                        p[3] == 255 && p[0] > 200 && p[1] > 200
+                        let primary = action == Action::Copy;
+                        p[3] == 255 && if primary { p[0] < 90 } else { p[0] > 200 && p[1] > 200 }
                     })
                 })
                 .collect();
@@ -1063,6 +1147,18 @@ mod tests {
             };
             unpremultiply(&sprite).save(format!("{dir}/bar.png")).unwrap();
             unpremultiply(&bar(1.5, Buttons::IconOnly, None, Some(0), None)).save(format!("{dir}/bar-icons.png")).unwrap();
+            #[cfg(windows)]
+            {
+                let all = [Tool::Area, Tool::Free, Tool::Screen, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay, Tool::Close];
+                unpremultiply(&tools(1.5, &all, &[Tool::Area], None)).save(format!("{dir}/strip.png")).unwrap();
+                let picture = image::RgbaImage::from_pixel(300, 160, image::Rgba([120, 190, 240, 255]));
+                unpremultiply(&thumb(1.5, &[thumb_picture(1.5, &picture)], 1, ThumbKind::Shot, None)).save(format!("{dir}/thumb.png")).unwrap();
+                let look = RecLook { mic: true, ..Default::default() };
+                unpremultiply(&rec_bar(1.5, 0, look, None)).save(format!("{dir}/rec.png")).unwrap();
+                unpremultiply(&rec_bar(1.5, 42, RecLook { recording: true, ..look }, None)).save(format!("{dir}/rec-on.png")).unwrap();
+            }
+            unpremultiply(&face(3., true)).save(format!("{dir}/puppy.png")).unwrap();
+            unpremultiply(&face(3., false)).save(format!("{dir}/glad.png")).unwrap();
             unpremultiply(&badge(1.5, "934 × 583")).save(format!("{dir}/badge.png")).unwrap();
             unpremultiply(&loupe_badge(2., 1240, 680, [0x3b, 0x82, 0xf6])).save(format!("{dir}/loupe-badge.png")).unwrap();
         }
@@ -1085,13 +1181,14 @@ mod tests {
             let (w, h) = ((art.width as i32) - 2 * art.inset, (art.height as i32) - 2 * art.inset);
             assert_eq!(thumb_part(scale, ThumbKind::Shot, (w / 2, h / 4)), Some(ThumbPart::Paste));
             // The bar's buttons are where they are drawn, and the clock is not one of them.
-            let bar = rec_bar(scale, None, None);
+            let (asks, runs) = (RecLook::default(), RecLook { recording: true, ..Default::default() });
+            let bar = rec_bar(scale, 0, asks, None);
             let end = bar.width as i32 - 2 * bar.inset - 14;
             assert_eq!(bar.inset, rec_inset(scale));
-            assert_eq!((rec_part(scale, false, (20, 20)), rec_part(scale, false, (end, 20))), (Some(RecPart::Video), Some(RecPart::Cancel)));
-            let bar = rec_bar(scale, Some(3599), None);
+            assert_eq!((rec_part(scale, asks, (20, 20)), rec_part(scale, asks, (end, 20))), (Some(RecPart::Video), Some(RecPart::Cancel)));
+            let bar = rec_bar(scale, 3599, runs, None);
             let end = bar.width as i32 - 2 * bar.inset - 14;
-            assert_eq!((rec_part(scale, true, (20, 20)), rec_part(scale, true, (end, 20))), (None, Some(RecPart::Stop)));
+            assert_eq!((rec_part(scale, runs, (20, 20)), rec_part(scale, runs, (end, 20))), (None, Some(RecPart::Pause)));
             assert_eq!(thumb_part(scale, ThumbKind::Film, (w - 12, 12)), Some(ThumbPart::Close));
             assert_eq!(thumb_part(scale, ThumbKind::Shot, (w - 14, h - 14)), Some(ThumbPart::More));
             // Tall, wide and tiny pictures all stay inside the box, alone or in a pile.

@@ -930,7 +930,7 @@ impl Render for SettingsView {
                     .child(self.toggle("thumb", "Show a small picture after each screenshot", s.thumb, |s| s.thumb = !s.thumb, cx))
                     .child(self.toggle("window-name", "Put the window's name in the file name", s.window_name, |s| s.window_name = !s.window_name, cx))
             })
-            .when(crate::update::ENABLED, |view| view.child(updates));
+            .when(crate::update::enabled(), |view| view.child(updates));
 
         div()
             .size_full()

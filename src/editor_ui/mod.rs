@@ -252,7 +252,7 @@ enum Probe {
 const PROBES: usize = 6;
 
 /// The project's home, opened by the header's GitHub button and the star reminder.
-const REPOSITORY_URL: &str = "https://github.com/Microck/enquadre";
+const REPOSITORY_URL: &str = "https://github.com/basithladdu/blink";
 
 /// Copies and saves (across sessions) before the one-time star reminder may show.
 const STAR_AFTER: u32 = 5;
@@ -1682,10 +1682,10 @@ mod tests {
     #[test]
     fn pixel_rgb_reads_bgra_blends_alpha_and_rejects_out_of_bounds() {
         // 2x1 straight BGRA: opaque crimson (#e07a95 -> BGRA [0x95, 0x7a, 0xe0, 0xff]),
-        // and fully transparent pixel (should blend to editor BG 0x171719).
+        // and fully transparent pixel (should blend to editor BG 0x1c1830).
         let bytes = [0x95, 0x7a, 0xe0, 0xff, 0x00, 0xff, 0x00, 0x00];
         assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, 0, 0), Some([0xe0, 0x7a, 0x95]));
-        assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, 1, 0), Some([0x17, 0x17, 0x19]));
+        assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, 1, 0), Some([0x1c, 0x18, 0x30]));
         assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, -1, 0), None);
         assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, 2, 0), None);
         assert_eq!(canvas::pixel_rgb(&bytes, 2, 1, 0, 1), None);

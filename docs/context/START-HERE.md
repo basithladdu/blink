@@ -25,7 +25,7 @@ Blink is a fork of [enquadre](https://github.com/Microck/enquadre) by Microck, a
 | `website/`, `bench/` | From enquadre: its docs site and its speed records |
 
 ## What works in 0.6.0
-Area, window, freehand, full screen, same area again, several at once, a timer, long pages and whole web pages. Copy words and QR codes. A pile of screenshots you can drag out together, a gallery grouped by time, pin, an editor, hiding private details, and recording as MP4 or GIF without sound. 16 of the 25 uses in `docs/USES.md` are built, and seven more were added in 0.6.0. See `CHANGELOG.md`.
+Area, window, freehand, full screen, same area again, several at once, a timer, long pages and whole web pages. Copy words and QR codes. A pile of screenshots you can drag out together, a gallery grouped by time, pin, an editor, hiding private details, and recording as MP4 (with sound if switched on) or GIF. 16 of the 25 uses in `docs/USES.md` are built, and seven more were added in 0.6.0. See `CHANGELOG.md`.
 
 ## What is not done
 - Nine of the 25 uses: a GIF small enough to attach, the right size in Outlook, old screenshots that clear themselves, search by the words in a picture, pictures not kept after one chat, a picture at each slide change, finding a word on the screen, a picture at every click, and a wide sheet in one picture.
@@ -43,6 +43,6 @@ makensis -DVERSION=0.6.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICON
 
 ## Rules for changes
 - Keep the licence, the notices and the credit to Microck.
-- The app sends nothing out, unless the user asks for a date that others can check. Then it sends the picture's fingerprint, never the picture.
+- The app sends nothing out by itself. A date that others can check sends the picture's fingerprint, never the picture. Checking for updates (off until switched on) reads `latest.json` from our site: change its version at every release.
 - Speed claims come from our own test, and say how it was done. Do not use enquadre's numbers as ours.
 - Pictures for the site and the readme use made-up people and `example.com`.

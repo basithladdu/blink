@@ -186,7 +186,7 @@ impl EditorView {
             .gap_2()
             .font_weight(FontWeight::MEDIUM)
             .map(raised)
-            .hover(|s| s.bg(rgb(0x232326)))
+            .hover(|s| s.bg(rgb(0x2c2744)))
             .child(icon_svg(if copied { "tick.svg" } else { "copy.svg" }, 16., TEXT))
             .child(if copied { "Copied" } else { "Copy" });
         #[cfg(windows)]
@@ -207,7 +207,7 @@ impl EditorView {
                 .cursor_grab()
                 .occlude()
                 .map(raised)
-                .hover(|s| s.bg(rgb(0x232326)))
+                .hover(|s| s.bg(rgb(0x2c2744)))
                 .tooltip(|_, cx| cx.new(|_| Tip { label: "Drag the picture into any app or folder".into(), keys: None }).into())
                 .on_click(cx.listener(|this, _, _, cx| this.confirm("Hold Drag and pull it into an app", cx)))
                 .on_drag((), move |_, _, window, cx| {
@@ -226,7 +226,6 @@ impl EditorView {
             primary_fill(el)
                 .h(px(32.))
                 .border_color(rgba(EDGE))
-                .text_color(rgb(TEXT))
                 .font_weight(FontWeight::MEDIUM)
                 .focus(|s| s.border_color(rgba(FOCUS)))
         };
@@ -239,7 +238,7 @@ impl EditorView {
         .px(px(16.))
         .gap_2()
         .rounded_r(px(0.))
-        .child(icon_svg("download.svg", 16., TEXT))
+        .child(icon_svg("download.svg", 16., ACCENT_TEXT))
         .child(format!("Save {}", self.format.label()));
         let format = accent(self.control(
             Control::Format,
@@ -250,8 +249,8 @@ impl EditorView {
         .w(px(28.))
         .rounded_l(px(0.))
         .border_l_1()
-        .border_color(rgba(0x20202333))
-        .child(icon_svg("chevron.svg", 14., TEXT));
+        .border_color(rgba(0x1c183055))
+        .child(icon_svg("chevron.svg", 14., ACCENT_TEXT));
         let window_button = |id: &'static str, icon: &'static str, area, close: bool| {
             div()
                 .id(id)
@@ -302,7 +301,7 @@ impl EditorView {
             .child(brand)
             .child(file)
             .child(div().flex_1())
-            .child(self.icon_button(Control::Repository, "github.svg", Action::Repository, ("enquadre on GitHub", None), true, cx))
+            .child(self.icon_button(Control::Repository, "github.svg", Action::Repository, ("Blink on GitHub", None), true, cx))
             .child(self.icon_button(Control::Keys, "keyboard.svg", Action::Shortcuts, ("Keyboard shortcuts", Some("?")), true, cx))
             .child({
                 let ocr_inset = self.ocr_button_inset.clone();
@@ -557,7 +556,7 @@ impl EditorView {
                     .left(px((width - 14.) * t - 1.))
                     .size(px(14.))
                     .rounded_full()
-                    .bg(rgb(0x202023))
+                    .bg(rgb(0x2c2744))
                     .border_2()
                     .border_color(rgb(ACCENT)),
             )

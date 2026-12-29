@@ -4,7 +4,7 @@
 //! the current key can be pressed here too. Every change is saved at once; closing the window
 //! in any way keeps the defaults.
 
-use crate::ui::{ACCENT, BG, CaptureShortcut, EDGE, HOVER, PRESSED, QUIET, TEXT, UI_FONT, icon_svg, primary_fill, switch};
+use crate::ui::{BG, CaptureShortcut, EDGE, HOVER, PRESSED, QUIET, TEXT, UI_FONT, primary_fill, switch};
 #[cfg(target_os = "linux")]
 use crate::ui::{MONO_FONT, RAISED};
 use crate::settings;
@@ -241,7 +241,7 @@ impl Render for Welcome {
             .font_family(UI_FONT)
             .text_size(px(14.))
             .text_color(rgb(TEXT))
-            .child(div().mb(px(16.)).child(icon_svg("logo.svg", 24., ACCENT)))
+            .child(crate::ui::face_card(false, 104.).mb(px(16.)))
             .children(takeover)
             .child(shortcut)
             .child(login)
@@ -252,7 +252,7 @@ impl Render for Welcome {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child(format!("Blink lives in your {place}")))
+                    .child(div().text_size(px(12.)).text_color(rgb(QUIET)).child(format!("Blink lives in your {place}. Built on enquadre, by Microck.")))
                     .child(
                         button("done", true)
                             .child("Done")
@@ -287,7 +287,8 @@ pub fn run() {
             crate::unix::apply_mac_activation_policy(crate::settings::load().dock_icon);
             crate::unix::observe_dock_icon_changes(crate::unix::sync_mac_child_dock_policy);
         }
-        let bounds = Bounds::centered(None, size(px(WIDTH), px(height)), cx);
+        // Blink's face is on top.
+        let bounds = Bounds::centered(None, size(px(WIDTH), px(height + 80.)), cx);
         let options = gpui::WindowOptions {
             window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
             titlebar: Some(gpui::TitlebarOptions { title: Some("Blink".into()), ..Default::default() }),

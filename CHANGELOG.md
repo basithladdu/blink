@@ -4,6 +4,20 @@ Blink's own changes come first. Everything from 0.1.21 down is enquadre's change
 
 ## Blink
 
+### 0.7.0, 29 December 2026
+
+- Record with sound: what the PC plays, your microphone, or both. Both are off until you switch them on, on the bar before you record.
+- A 3, 2, 1 before a recording begins, and a Pause button. The time you pause is not in the file.
+- Video: Blink asks Windows for its encoder in three ways before it gives up, and the message says what Windows answered.
+- Pin and Copy words are on the bar beside your selection.
+- The menu near the clock starts Freehand, Full screen, Copy words and Record directly, and pins a copied picture.
+- Pinned pictures: hold Ctrl and scroll to see through one. Right-click for "Let clicks go through it", Copy and Close.
+- A cross on the capture screen closes it, on the row at the top and beside your selection. Before, only the Esc key did.
+- A new look: the yellow, the dark ink and the eyes from the website, in every window and on every bar.
+- Make a CSV file of a table in a screenshot.
+- Check for updates: Blink asks blink.wedevit.in for the newest version when you press it, or once a day if you switch that on. It never installs anything by itself.
+- The editor's texts and its GitHub button say Blink. The installer's version number is the same as the app's.
+
 ### 0.6.0, 28 December 2026
 
 - Add a date that others can check: blink.wedevit.in signs the picture's fingerprint with the time on its own clock, and anyone can check the file at blink.wedevit.in/check. The picture is never sent. Blink asks before the first time.

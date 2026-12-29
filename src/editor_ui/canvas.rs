@@ -1,7 +1,7 @@
 //! Stage viewport geometry, pointer dragging, probes, and canvas overlays.
 
 use super::*;
-use crate::ui::BURGUNDY;
+use crate::ui::BUTTON_PRESSED;
 
 fn diagonal(corner: usize) -> CursorStyle {
     if corner == 0 || corner == 2 {
@@ -603,7 +603,7 @@ impl EditorView {
                 .rounded(px(2.))
                 .bg(rgb(TEXT))
                 .border_1()
-                .border_color(rgb(BURGUNDY))
+                .border_color(rgb(BUTTON_PRESSED))
                 .into_any_element()
         };
         if self.tool == Tool::ColorPicker {
@@ -616,7 +616,7 @@ impl EditorView {
         }
         if self.tool == Tool::Crop {
             let crop = rect_view(self.crop_rect());
-            let dim = rgba(0x171719b8);
+            let dim = rgba(0x1c1830b8);
             let whole = bounds.union(&crop);
             // Dim around the crop, then outline it with thirds.
             for b in [
@@ -651,7 +651,7 @@ impl EditorView {
             out.push(
                 boxed(Bounds::from_corners(b.origin - point(px(3.), px(3.)), b.bottom_right() + point(px(3.), px(3.))))
                     .border_1()
-                    .border_color(rgba(0xe07a95cc))
+                    .border_color(rgba(0xfbb518cc))
                     .rounded(px(3.))
                     .into_any_element(),
             );
@@ -807,7 +807,7 @@ impl EditorView {
                     div()
                         .size(px(side + 4.))
                         .p(px(1.))
-                        .bg(rgb(0x202023))
+                        .bg(rgb(0x2c2744))
                         .border_1()
                         .border_color(rgb(ACCENT))
                         .rounded(px(4.))

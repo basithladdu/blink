@@ -1,8 +1,9 @@
 //! Records a part of the screen as a video (MP4, with the encoder that comes with Windows) or a
-//! GIF. A small bar asks which one, then shows the time and a Stop button. No sound is recorded.
+//! GIF. A small bar asks which one, then shows the time and a Stop button. A video can have sound: what the PC plays, the microphone, or both.
 
 use super::*;
-use chrome::RecPart;
+use chrome::{RecLook, RecPart};
+use hear::Ears;
 use std::{
     path::Path,
     sync::{Mutex, atomic::{AtomicBool, Ordering}, mpsc},
@@ -24,10 +25,19 @@ const SMALLEST: i32 = 64;
 
 const FAILED: &str = "Could not record the screen. Try again.";
 const NO_ENCODER: &str = "This Windows has no video encoder. Record a GIF instead.";
+
+/// How the encoder is asked for: with the best profile, with its own choice, then the graphics card's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Try {
+    Best,
+    Plain,
+    Card,
+}
 const NOT_SAVED: &str = "Could not save the recording. Check that the disk has space.";
 
 const ESCAPE: i32 = 1;
 const CLOCK: usize = 1;
+const COUNT: usize = 2;
 
 struct Rec {
     bar: HWND,
@@ -39,6 +49,10 @@ struct Rec {
     pressed: Option<RecPart>,
     /// When the recording began; none while the bar still asks what to make.
     began: Option<Instant>,
+    /// Seconds left before it begins, and whether a GIF was asked for.
+    counting: Option<(u8, bool)>,
+    /// When Pause was pressed.
+    paused: Option<Instant>,
     /// Seconds on the bar.
     shown: u64,
     /// Stop was pressed and the file is being finished.
@@ -50,8 +64,23 @@ struct Rec {
 
 thread_local! { static REC: RefCell<Option<Rec>> = const { RefCell::new(None) }; }
 static STOP: AtomicBool = AtomicBool::new(false);
+static PAUSE: AtomicBool = AtomicBool::new(false);
+/// What is heard. Both are off until switched on, and off again when Blink starts anew.
+static SOUND: AtomicBool = AtomicBool::new(false);
+static MIC: AtomicBool = AtomicBool::new(false);
 /// The finished file with its first picture, or what went wrong.
 static DONE: Mutex<Option<Result<(PathBuf, RgbaImage), String>>> = Mutex::new(None);
+
+impl Rec {
+    fn look(&self) -> RecLook {
+        RecLook {
+            recording: self.began.is_some(),
+            paused: self.paused.is_some(),
+            sound: SOUND.load(Ordering::Acquire),
+            mic: MIC.load(Ordering::Acquire),
+        }
+    }
+}
 
 fn with<T>(act: impl FnOnce(&mut Rec) -> T) -> Option<T> {
     REC.with(|rec| rec.borrow_mut().as_mut().map(act))
@@ -140,7 +169,7 @@ pub(super) fn choose(area: RECT, target: HWND) {
         .collect();
     REC.with(|rec| {
         *rec.borrow_mut() = Some(Rec {
-            bar, edges, area, scale, hot: None, pressed: None, began: None, shown: 0, ending: false, target, worker: None,
+            bar, edges, area, scale, hot: None, pressed: None, began: None, counting: None, paused: None, shown: 0, ending: false, target, worker: None,
         });
     });
     // Only until the recording starts: after that Esc belongs to the app being recorded.
@@ -152,8 +181,7 @@ pub(super) fn choose(area: RECT, target: HWND) {
 /// Draws the bar. `place` puts it back in its own spot; otherwise it stays where it was dragged.
 fn draw(place: bool) {
     let Some((bar, area, scale, art)) = with(|rec| {
-        let time = rec.began.map(|_| rec.shown);
-        (rec.bar, rec.area, rec.scale, chrome::rec_bar(rec.scale, time, rec.hot))
+        (rec.bar, rec.area, rec.scale, chrome::rec_bar(rec.scale, rec.shown, rec.look(), rec.hot))
     }) else {
         return;
     };
@@ -169,8 +197,71 @@ fn draw(place: bool) {
     pixels::show_layered(bar, x, y, &art);
 }
 
+/// Three seconds to get ready, with the number in the middle of what will be recorded.
+fn count(gif: bool) {
+    if let Some(bar) = with(|rec| {
+        (rec.counting, rec.hot, rec.pressed) = (Some((3, gif)), None, None);
+        rec.bar
+    }) {
+        unsafe { SetTimer(bar, COUNT, 1000, None) };
+        show_count(3);
+    }
+}
+
+fn show_count(left: u8) {
+    if let Some((bar, area, scale)) = with(|rec| (rec.bar, rec.area, rec.scale)) {
+        let art = chrome::countdown(scale * 3., left);
+        let middle = |a: i32, b: i32, size: u32| (a + b - size as i32) / 2 + art.inset;
+        pixels::show_layered(bar, middle(area.left, area.right, art.width), middle(area.top, area.bottom, art.height), &art);
+    }
+}
+
+/// One second less. At zero the recording begins.
+fn count_tick(bar: HWND) {
+    let Some((left, gif)) = with(|rec| {
+        let (left, gif) = rec.counting?;
+        rec.counting = (left > 1).then_some((left - 1, gif));
+        Some((left - 1, gif))
+    }).flatten() else {
+        return;
+    };
+    if left > 0 {
+        return show_count(left);
+    }
+    unsafe { KillTimer(bar, COUNT) };
+    begin(gif);
+}
+
+/// Pauses, or goes on. The time in between is not in the file.
+fn pause() {
+    with(|rec| {
+        rec.hot = None;
+        match rec.paused.take() {
+            Some(since) => {
+                rec.began = rec.began.map(|began| began + since.elapsed());
+                PAUSE.store(false, Ordering::Release);
+            }
+            None => {
+                rec.paused = Some(Instant::now());
+                PAUSE.store(true, Ordering::Release);
+            }
+        }
+    });
+    draw(false);
+}
+
+/// Waits while the recording is paused. How long that was.
+fn waited() -> Duration {
+    let from = Instant::now();
+    while PAUSE.load(Ordering::Acquire) && !STOP.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    from.elapsed()
+}
+
 fn begin(gif: bool) {
     STOP.store(false, Ordering::Release);
+    PAUSE.store(false, Ordering::Release);
     let tray = APP.with(|app| app.borrow().tray) as usize;
     let Some((bar, area)) = with(|rec| {
         rec.began = Some(Instant::now());
@@ -249,8 +340,11 @@ pub(super) fn finished() {
 /// Everything the bar's window is told.
 pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let part = |at: Point| with(|rec| {
+        if rec.counting.is_some() {
+            return None;
+        }
         let inset = chrome::rec_inset(rec.scale);
-        chrome::rec_part(rec.scale, rec.began.is_some(), (at.0 - inset, at.1 - inset))
+        chrome::rec_part(rec.scale, rec.look(), (at.0 - inset, at.1 - inset))
     }).flatten();
     match msg {
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
@@ -275,8 +369,14 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let pressed = with(|rec| rec.pressed.take()).flatten();
             if on.is_some() && on == pressed {
                 match on.unwrap() {
-                    RecPart::Video => begin(false),
-                    RecPart::Gif => begin(true),
+                    RecPart::Video => count(false),
+                    RecPart::Gif => count(true),
+                    RecPart::Pause | RecPart::Resume => pause(),
+                    what @ (RecPart::Sound | RecPart::Mic) => {
+                        let switch = if what == RecPart::Mic { &MIC } else { &SOUND };
+                        switch.fetch_xor(true, Ordering::AcqRel);
+                        draw(true);
+                    }
                     RecPart::Cancel | RecPart::Stop => stop(),
                 }
             }
@@ -286,9 +386,10 @@ pub(super) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_NCMOUSEMOVE => hover(None),
         WM_HOTKEY => stop(),
+        WM_TIMER if wp == COUNT => count_tick(hwnd),
         WM_TIMER if wp == CLOCK => {
             let changed = with(|rec| {
-                let now = rec.began.map_or(0, |began| began.elapsed().as_secs());
+                let now = if rec.paused.is_some() { rec.shown } else { rec.began.map_or(0, |began| began.elapsed().as_secs()) };
                 !rec.ending && std::mem::replace(&mut rec.shown, now) != now
             });
             // The button goes dark again once the pointer has left the bar.
@@ -394,15 +495,24 @@ fn keep(half: &Path, folder: &Path, ext: &str) -> Result<PathBuf, String> {
 
 fn film_video(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
     let (w, h) = ((eye.area.right - eye.area.left) as u32, (eye.area.bottom - eye.area.top) as u32);
-    let film = Film::open(path, w, h)?;
+    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+    let mut ears = Ears::open(SOUND.load(Ordering::Acquire), MIC.load(Ordering::Acquire))?;
+    let film = Film::open(path, w, h, ears.is_some())?;
     let mut last = eye.look().ok_or(FAILED)?.to_vec();
     let first = picture(&last, w, h);
     let mut planes = vec![0; (w * h * 3 / 2) as usize];
     to_nv12(&last, w as usize, &mut planes);
-    let start = Instant::now();
+    let mut start = Instant::now();
     let mut n = 0u64;
     loop {
         film.add(&planes, n)?;
+        if let Some(ears) = &mut ears {
+            film.add_sound(ears.hear(start.elapsed().as_secs_f64(), false))?;
+        }
+        if PAUSE.load(Ordering::Acquire) {
+            start += waited();
+            ears.iter_mut().for_each(Ears::forget);
+        }
         // On a slow PC pictures are left out, and the rest keep their right time.
         n = (n + 1).max((start.elapsed().as_secs_f64() * f64::from(FPS)) as u64);
         let due = start + Duration::from_secs(1) * n as u32 / FPS;
@@ -410,6 +520,9 @@ fn film_video(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
         if STOP.load(Ordering::Acquire) {
             // The last picture again, so the video is as long as the recording was.
             film.add(&planes, n)?;
+            if let Some(ears) = &mut ears {
+                film.add_sound(ears.hear(start.elapsed().as_secs_f64(), true))?;
+            }
             film.close()?;
             return Ok(first);
         }
@@ -464,7 +577,18 @@ fn made<T: Interface>(make: impl FnOnce(*mut *mut core::ffi::c_void) -> HRESULT)
 }
 
 impl Film {
-    fn open(path: &Path, w: u32, h: u32) -> Result<Self, String> {
+    fn open(path: &Path, w: u32, h: u32, sound: bool) -> Result<Self, String> {
+        let mut last = String::new();
+        for how in [Try::Best, Try::Plain, Try::Card] {
+            match Self::open_as(path, w, h, sound, how) {
+                Err(message) if message.starts_with("Windows could not start") => last = message,
+                done => return done,
+            }
+        }
+        Err(last)
+    }
+
+    fn open_as(path: &Path, w: u32, h: u32, sound: bool, how: Try) -> Result<Self, String> {
         use std::os::windows::ffi::OsStrExt;
         type Start = unsafe extern "system" fn(u32, u32) -> HRESULT;
         type Writer = unsafe extern "system" fn(*const u16, *mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> HRESULT;
@@ -481,6 +605,8 @@ impl Film {
             let new_buffer = std::mem::transmute::<_, unsafe extern "system" fn(u32, *mut *mut core::ffi::c_void) -> HRESULT>(
                 find(platform, windows_sys::s!("MFCreateMemoryBuffer"))?,
             );
+            let new_options: unsafe extern "system" fn(*mut *mut core::ffi::c_void, u32) -> HRESULT =
+                std::mem::transmute(find(platform, windows_sys::s!("MFCreateAttributes"))?);
             let new_writer: Writer = std::mem::transmute(find(writers, windows_sys::s!("MFCreateSinkWriterFromURL"))?);
 
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
@@ -503,20 +629,46 @@ impl Film {
                 kind.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
                 Ok(kind)
             };
+            // 16-bit stereo going in, AAC at 160 kilobits a second coming out.
+            let heard = |format: GUID, bytes: u32| -> windows::core::Result<IMFMediaType> {
+                let kind: IMFMediaType = made(|out| new_type(out))?;
+                kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+                kind.SetGUID(&MF_MT_SUBTYPE, &format)?;
+                kind.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
+                kind.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, hear::RATE)?;
+                kind.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+                kind.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, bytes)?;
+                Ok(kind)
+            };
             let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            let options: Option<IMFAttributes> = (how == Try::Card).then(|| made(|out| new_options(out, 1)).ok()).flatten();
+            if let Some(options) = &options {
+                let _ = options.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
+            }
+            let options = options.as_ref().map_or(null_mut(), |options| options.as_raw());
             let writer: IMFSinkWriter =
-                made(|out| new_writer(name.as_ptr(), null_mut(), null_mut(), out)).map_err(|_| NOT_SAVED)?;
+                made(|out| new_writer(name.as_ptr(), null_mut(), options, out)).map_err(|_| NOT_SAVED)?;
             let ready = || -> windows::core::Result<()> {
                 let output = kind(MFVideoFormat_H264)?;
                 output.SetUINT32(&MF_MT_AVG_BITRATE, bits(w, h))?;
-                output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+                if how == Try::Best {
+                    output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+                }
                 let stream = writer.AddStream(&output)?;
                 let input = kind(MFVideoFormat_NV12)?;
                 input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w)?;
                 writer.SetInputMediaType(stream, &input, None)?;
+                if sound {
+                    let stream = writer.AddStream(&heard(MFAudioFormat_AAC, 20_000)?)?;
+                    let input = heard(MFAudioFormat_PCM, hear::RATE * 4)?;
+                    input.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
+                    writer.SetInputMediaType(stream, &input, None)?;
+                }
                 writer.BeginWriting()
             };
-            ready().map_err(|_| NO_ENCODER)?;
+            ready().map_err(|error| {
+                format!("Windows could not start its video encoder ({:#010x}). Record a GIF instead.", error.code().0)
+            })?;
             Ok(Self { writer, new_sample, new_buffer })
         }
     }
@@ -524,19 +676,33 @@ impl Film {
     /// Adds a picture that shows at tick `n`.
     fn add(&self, planes: &[u8], n: u64) -> Result<(), String> {
         let at = |n: u64| (n * 10_000_000 / u64::from(FPS)) as i64;
+        self.put(0, planes, at(n), at(n + 1))
+    }
+
+    /// Adds sound that begins at moment `from`.
+    fn add_sound(&self, (from, moments): (u64, Vec<[i16; 2]>)) -> Result<(), String> {
+        if moments.is_empty() {
+            return Ok(());
+        }
+        let at = |n: u64| (n * 10_000_000 / u64::from(hear::RATE)) as i64;
+        let bytes: Vec<u8> = moments.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        self.put(1, &bytes, at(from), at(from + moments.len() as u64))
+    }
+
+    fn put(&self, stream: u32, bytes: &[u8], from: i64, to_time: i64) -> Result<(), String> {
         let add = || -> windows::core::Result<()> {
             unsafe {
-                let buffer: IMFMediaBuffer = made(|out| (self.new_buffer)(planes.len() as u32, out))?;
+                let buffer: IMFMediaBuffer = made(|out| (self.new_buffer)(bytes.len() as u32, out))?;
                 let mut to = null_mut();
                 buffer.Lock(&mut to, None, None)?;
-                std::ptr::copy_nonoverlapping(planes.as_ptr(), to, planes.len());
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
                 buffer.Unlock()?;
-                buffer.SetCurrentLength(planes.len() as u32)?;
+                buffer.SetCurrentLength(bytes.len() as u32)?;
                 let sample: IMFSample = made(|out| (self.new_sample)(out))?;
                 sample.AddBuffer(&buffer)?;
-                sample.SetSampleTime(at(n))?;
-                sample.SetSampleDuration(at(n + 1) - at(n))?;
-                self.writer.WriteSample(0, &sample)
+                sample.SetSampleTime(from)?;
+                sample.SetSampleDuration(to_time - from)?;
+                self.writer.WriteSample(stream, &sample)
             }
         };
         add().map_err(|_| NOT_SAVED.into())
@@ -560,10 +726,13 @@ fn film_gif(eye: &mut Eye, path: &Path) -> Result<RgbaImage, String> {
     let (send, pictures) = mpsc::sync_channel::<(Vec<u8>, Duration)>(2);
     let path = path.to_owned();
     let writer = std::thread::spawn(move || write_gif(&path, w, h, pictures.into_iter()));
-    let start = Instant::now();
+    let mut start = Instant::now();
     let _ = send.send((last.clone(), Duration::ZERO));
     let mut n = 0;
     while !STOP.load(Ordering::Acquire) && start.elapsed() < GIF_LONGEST && !writer.is_finished() {
+        if PAUSE.load(Ordering::Acquire) {
+            start += waited();
+        }
         n = (n + 1).max((start.elapsed().as_millis() / GIF_STEP.as_millis()) as u32);
         std::thread::sleep((start + GIF_STEP * n).saturating_duration_since(Instant::now()));
         if let Some(now) = eye.look()
@@ -777,7 +946,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = std::env::var_os("BLINK_VIDEO_OUT").map_or(dir.path().join("a.mp4"), PathBuf::from);
         let (w, h) = (322, 182);
-        let film = match Film::open(&path, w, h) {
+        let film = match Film::open(&path, w, h, true) {
             Err(message) if message == NO_ENCODER => return println!("no encoder here"),
             film => film.unwrap(),
         };
@@ -785,9 +954,52 @@ mod tests {
         for (n, seen) in moving(60, w, h).iter().enumerate() {
             to_nv12(seen, w as usize, &mut planes);
             film.add(&planes, n as u64).unwrap();
+            // A quiet 440 hertz tone.
+            let from = n as u64 * 1600;
+            let tone = |i: u64| ((i as f32 / hear::RATE as f32 * 440. * std::f32::consts::TAU).sin() * 3000.) as i16;
+            film.add_sound((from, (from..from + 1600).map(|i| [tone(i); 2]).collect())).unwrap();
         }
         film.close().unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(&bytes[4..8] == b"ftyp" && bytes.windows(4).any(|part| part == b"moov") && bytes.windows(4).any(|part| part == b"avc1"));
+        assert!(bytes.windows(4).any(|part| part == b"mp4a"));
+    }
+
+    /// Records a corner of the real screen with what the PC plays, with a pause in the middle.
+    /// Run by hand: it needs a screen and a speaker. BLINK_FILM_OUT is where the file goes.
+    #[test]
+    fn a_real_recording_has_sound_and_leaves_the_pause_out() {
+        let Some(path) = std::env::var_os("BLINK_FILM_OUT").map(PathBuf::from) else { return };
+        SOUND.store(true, Ordering::Release);
+        let mut eye = Eye::new(rect(0, 0, 640, 360)).unwrap();
+        let hand = std::thread::spawn(|| {
+            for (wait, paused) in [(1500, true), (2000, false), (1500, false)] {
+                std::thread::sleep(Duration::from_millis(wait));
+                PAUSE.store(paused, Ordering::Release);
+            }
+            STOP.store(true, Ordering::Release);
+        });
+        film_video(&mut eye, &path).unwrap();
+        hand.join().unwrap();
+        SOUND.store(false, Ordering::Release);
+    }
+
+    /// Every size people record, in every way Blink asks for the encoder.
+    #[test]
+    fn a_video_can_be_any_size() {
+        let dir = tempfile::tempdir().unwrap();
+        if Film::open(&dir.path().join("a.mp4"), 322, 182, false).is_err_and(|message| message == NO_ENCODER) {
+            return println!("no encoder here");
+        }
+        for (w, h) in [(64, 64), (1280, 720), (1920, 1080), (1080, 1920), (2560, 1440), (3440, 1440), (4096, 2304)] {
+            let planes = vec![128; (w * h * 3 / 2) as usize];
+            let write = |film: Film| (0..4).try_for_each(|n| film.add(&planes, n)).and_then(|()| film.close());
+            for how in [Try::Best, Try::Plain, Try::Card] {
+                let path = dir.path().join(format!("{w}x{h}-{how:?}.mp4"));
+                println!("{w}x{h} {how:?}: {:?}", Film::open_as(&path, w, h, false, how).and_then(write));
+            }
+            let path = dir.path().join(format!("{w}x{h}.mp4"));
+            Film::open(&path, w, h, false).and_then(write).unwrap();
+        }
     }
 }

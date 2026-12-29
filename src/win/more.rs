@@ -28,6 +28,7 @@ pub(crate) enum Task {
     /// The size of one photo, in tenths of a millimetre.
     Photos(u32, u32),
     Markdown,
+    Csv,
     OnlyFor(String),
     Hide(String),
     Table,
@@ -87,6 +88,7 @@ pub(crate) fn ask(owner: HWND, count: usize) -> Option<Task> {
         ("Copy the words or numbers", vec![
             (Task::Table, "Copy as a table for Excel"),
             (Task::Markdown, "Copy as a table for Markdown"),
+            (Task::Csv, "Make a CSV file of the table"),
             (Task::Total, "Copy the total of the numbers"),
             (Task::Text, "Copy the words without line breaks"),
             (Task::Payment, "Copy the payment number (UTR)"),
@@ -542,6 +544,14 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
             let text = tables.iter().map(|table| office::markdown(table)).collect::<Vec<_>>().join("\r\n\r\n");
             words(text, None, "Table copied as Markdown. Paste it, then check the numbers.".into())
         }
+        Task::Csv => {
+            let rows: Vec<Vec<String>> = read()?.iter().flat_map(|lines| office::table(lines)).collect();
+            if rows.is_empty() {
+                return Err("No table found there. Take only the rows and columns.".into());
+            }
+            let say = format!("CSV file with {} made. Check the numbers before you use it.", several(rows.len(), "row"));
+            paper("table", "csv", office::csv(&rows).into_bytes(), say)
+        }
         Task::OnlyFor(text) => {
             let made = images.iter().map(|image| marked(image, text)).enumerate().collect();
             pictures(made, "marked", "Written across the whole picture. Paste it or drag it.".into())
@@ -754,7 +764,7 @@ mod tests {
         for file in &files {
             for task in [
                 Task::Fit(50_000), Task::Fit(200_000), Task::Cut, Task::Size(1280, 720), Task::Stamp, Task::OnlyFor("Only for my bank loan, 28 Dec 2026".into()),
-                Task::Hide("Sharma".into()), Task::Light, Task::Border, Task::Signature, Task::Photos(350, 450), Task::Table, Task::Markdown, Task::Total, Task::Text, Task::Payment, Task::Fingerprint,
+                Task::Hide("Sharma".into()), Task::Light, Task::Border, Task::Signature, Task::Photos(350, 450), Task::Table, Task::Markdown, Task::Csv, Task::Total, Task::Text, Task::Payment, Task::Fingerprint,
             ] {
                 show(task, std::slice::from_ref(file));
             }

@@ -121,7 +121,7 @@ impl EditorView {
                     .child(
                         div()
                             .when(focused && self.hex_select_all && !hex_text.is_empty(), |s| {
-                                s.px(px(2.)).rounded(px(3.)).bg(rgba(0xe07a9540))
+                                s.px(px(2.)).rounded(px(3.)).bg(rgba(0xfbb51840))
                             })
                             .child(hex_text),
                     )
@@ -276,7 +276,7 @@ impl EditorView {
                     .child("No thanks"),
             )
             .child(
-                // The Save button's burgundy style.
+                // Like the Save button.
                 primary_fill(button("star-yes", Action::StarGitHub))
                     .h(px(30.))
                     .px(px(12.))
@@ -284,7 +284,6 @@ impl EditorView {
                     .border_color(rgba(EDGE))
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(TEXT))
                     .child("Star on GitHub"),
             );
         panel()
@@ -295,27 +294,28 @@ impl EditorView {
             .items_start()
             .gap(px(6.))
             .p(px(16.))
+            .child(crate::ui::face_card(true, 128.).mb(px(6.)))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(icon_svg("star.svg", 16., ACCENT))
-                    .child(text(14.).font_weight(FontWeight::SEMIBOLD).child("Enjoying enquadre?")),
+                    .child(text(14.).font_weight(FontWeight::SEMIBOLD).child("Do you like Blink?")),
             )
             .child(text(13.).text_color(rgb(SUBTLE)).child(
-                "If it saves you time, a star on GitHub helps other people find it. This is the only time enquadre will ask.",
+                "If it saves you time, a star on GitHub helps other people find it. This is the only time Blink will ask.",
             ))
             .child(actions)
             .child(
                 button("star-close", Action::StarDismiss)
                     .absolute()
-                    .top(px(10.))
-                    .right(px(10.))
+                    .top(px(20.))
+                    .right(px(20.))
                     .size(px(24.))
                     .rounded(px(6.))
-                    .hover(|s| s.bg(rgba(HOVER)))
-                    .child(icon_svg("close.svg", 12., SUBTLE)),
+                    .hover(|s| s.bg(rgba(0x1c183033)))
+                    .child(icon_svg("close.svg", 12., crate::ui::ACCENT_TEXT)),
             )
             .with_animation(
                 "star-in",

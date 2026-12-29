@@ -4,6 +4,11 @@
   const read = k => { try { return localStorage.getItem(k); } catch { return 'x'; } };   // storage blocked: do not ask
   const put = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
   const ask = document.getElementById('ask'), hire = document.getElementById('hire'), day = new Date().toDateString();
+  const support = document.getElementById('support');
+  // A link to one part, such as /#support, goes straight there, without the slide down the whole page.
+  let moved = false;
+  for (const k of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(k, () => { moved = true; }, { once: true, passive: true });
+  addEventListener('load', () => { if (!moved && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' }); });
   const met = read('blink-met');
   // First visit: the coffee. On another day: the software one.
   const next = !met ? ask : !read('blink-hired') && met !== day ? hire : null;
@@ -23,6 +28,8 @@
       const half = scrollY > 200 && (scrollY + innerHeight) * 2 > document.documentElement.scrollHeight;
       if (next === hire ? s < 60 : s < 30 && !(s >= 10 && half)) return;
       if (document.querySelector('.frozen')) return;      // busy with a screenshot
+      const at = support.getBoundingClientRect();
+      if (next === ask && at.top < innerHeight && at.bottom > 0) { s = 0; return; }   // the coffee button is already on screen
       clearInterval(timer);
       if (next === ask && read('blink-met')) return;   // already on the coffee page, or asked in another tab
       show(next);

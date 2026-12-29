@@ -589,6 +589,18 @@ pub fn markdown(table: &[Vec<String>]) -> String {
     lines.join("\r\n")
 }
 
+/// The table as a CSV file. The mark at the start tells Excel that it is UTF-8, and a quote mark
+/// keeps words that look like a formula from running as one.
+pub fn csv(table: &[Vec<String>]) -> String {
+    let cell = |cell: &String| {
+        let formula = cell.starts_with(['=', '+', '-', '@']) && number(cell) == Seen::Words;
+        let cell = format!("{}{cell}", if formula { "'" } else { "" });
+        if cell.contains([',', '"', '\n', '\r']) { format!("\"{}\"", cell.replace('"', "\"\"")) } else { cell }
+    };
+    let rows = table.iter().map(|row| row.iter().map(cell).collect::<Vec<_>>().join(",") + "\r\n");
+    std::iter::once("\u{feff}".to_owned()).chain(rows).collect()
+}
+
 /// The table for Excel, where long numbers and ones that begin with 0 must stay as written, and
 /// nothing read from a picture may run as a formula.
 pub fn html(table: &[Vec<String>]) -> String {
@@ -957,6 +969,8 @@ mod tests {
     #[test]
     fn writes_a_table_for_developers() {
         let table = vec![vec!["Name".into(), "Size".into()], vec!["a|b".into()]];
+        let rows = [vec!["=A1+B1".to_owned(), "Rs 1,200".to_owned()], vec!["say \"hi\"".to_owned(), "-5".to_owned()]];
+        assert_eq!(csv(&rows), "\u{feff}'=A1+B1,\"Rs 1,200\"\r\n\"say \"\"hi\"\"\",-5\r\n");
         assert_eq!(markdown(&table), "| Name | Size |\r\n| --- | --- |\r\n| a\\|b |  |");
         assert!(print_pages(&[page(2480, 3508)]).unwrap().starts_with(b"%PDF"));
     }

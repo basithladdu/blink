@@ -463,7 +463,7 @@ fn capture_label() -> String {
 
 /// The tray icon pixels: the Crop mark, square, `px` wide.
 fn icon_pixels(px: u32, color_light: bool) -> crate::chrome::Sprite {
-    crate::chrome::logo_colored(px, if color_light { "#e07a95" } else { "#000000" })
+    crate::chrome::logo_colored(px, if color_light { "#fbb518" } else { "#000000" })
 }
 
 #[cfg(target_os = "linux")]

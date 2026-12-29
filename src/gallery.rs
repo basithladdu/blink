@@ -526,6 +526,7 @@ impl Render for Gallery {
             .items_center()
             .justify_center()
             .gap(px(6.))
+            .child(div().w(px(260.)).mb(px(14.)).child(crate::ui::face_card(true, 150.)))
             .child("No screenshots yet")
             .child(div().text_size(px(13.)).text_color(rgb(QUIET)).child("Press Win + Shift + S to take the first one."));
 

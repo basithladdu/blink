@@ -2,7 +2,7 @@
 //! respecting how Enquadre was installed.
 //!
 //! Direct installs (Windows installer/portable zip, macOS DMG, Linux AppImage or tarball) fetch
-//! `https://enquadre.micr.dev/latest.json` at most once every 24 hours in the background unless disabled in settings
+//! `https://blink.wedevit.in/latest.json` at most once every 24 hours in the background unless disabled in settings
 //! (`check-updates off`). When a signed manifest and embedded minisign public key are present,
 //! direct installs download the matching GitHub Release artifact, verify its Ed25519 signature and
 //! SHA-256 checksum, swap the install in place, and relaunch. Unsigned or dev builds without an
@@ -33,23 +33,29 @@ pub use apply::{
 };
 pub use install::{InstallMethod, install_method, update_package};
 
-/// Blink has no update server yet, and the original app's updates must never replace it.
-pub const ENABLED: bool = false;
+/// The Microsoft Store updates its own copies, so those never look.
+pub fn enabled() -> bool {
+    #[cfg(windows)]
+    return crate::store::family().is_none();
+    #[cfg(not(windows))]
+    true
+}
 
-pub const RELEASES_URL: &str = "https://github.com/Microck/enquadre/releases";
-const RELEASES_PREFIX: &str = "https://github.com/Microck/enquadre/releases/";
-const DOWNLOAD_PREFIX: &str = "https://github.com/Microck/enquadre/releases/download/";
+/// Where people download Blink.
+pub const RELEASES_URL: &str = "https://blink.wedevit.in/";
+const RELEASES_PREFIX: &str = "https://github.com/basithladdu/blink/releases/";
+const DOWNLOAD_PREFIX: &str = "https://github.com/basithladdu/blink/releases/download/";
 /// Maximum accepted size for a single release package (64 MiB).
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 /// Minisign public key embedded at build time via `ENQUADRE_UPDATE_PUBKEY` or `packaging/update.pub`.
 const EMBEDDED_UPDATE_PUBKEY: &str = env!("ENQUADRE_EMBEDDED_UPDATE_PUBKEY");
 /// Host and path of the release manifest. Keep in sync with the `latest.json` step in pages.yml.
 #[cfg(windows)]
-const MANIFEST_HOST: &str = "enquadre.micr.dev";
+const MANIFEST_HOST: &str = "blink.wedevit.in";
 #[cfg(windows)]
 const MANIFEST_PATH: &str = "/latest.json";
 #[cfg(not(windows))]
-const MANIFEST_URL: &str = "https://enquadre.micr.dev/latest.json";
+const MANIFEST_URL: &str = "https://blink.wedevit.in/latest.json";
 
 /// Minimum time between automatic background checks (24 hours).
 pub const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
@@ -588,7 +594,7 @@ pub fn open_release_page(url: &str) {
 }
 
 fn user_agent() -> String {
-    format!("Enquadre/{}", env!("CARGO_PKG_VERSION"))
+    format!("Blink/{}", env!("CARGO_PKG_VERSION"))
 }
 
 fn status_error(status: u32) -> String {
@@ -1020,7 +1026,7 @@ mod tests {
                 {"name": "Enquadre.exe", "html_url": "https://evil.example/nope"}
             ],
             "tag_name": "v0.1.3",
-            "html_url": "https:\/\/github.com\/Microck\/enquadre\/releases\/tag\/v0.1.3"
+            "html_url": "https:\/\/github.com\/basithladdu\/blink\/releases\/tag\/v0.1.3"
         }"#;
         let current = Version::parse("0.1.2").unwrap();
         let outcome = evaluate_release(&current, payload).unwrap();
@@ -1028,7 +1034,7 @@ mod tests {
             outcome,
             CheckResult::UpdateAvailable(Release {
                 version: Version::parse("0.1.3").unwrap(),
-                url: "https://github.com/Microck/enquadre/releases/tag/v0.1.3".into(),
+                url: "https://github.com/basithladdu/blink/releases/tag/v0.1.3".into(),
                 manifest: None,
             })
         );
@@ -1056,24 +1062,24 @@ mod tests {
 
         // Traversal segments, encoded separators, and backslashes must fall back to RELEASES_URL.
         assert_eq!(
-            safe_release_url("https://github.com/Microck/enquadre/releases/tag/../../other/repo"),
+            safe_release_url("https://github.com/basithladdu/blink/releases/tag/../../other/repo"),
             RELEASES_URL
         );
         assert_eq!(
-            safe_release_url("https://github.com/Microck/enquadre/releases/%2e%2e/issues"),
+            safe_release_url("https://github.com/basithladdu/blink/releases/%2e%2e/issues"),
             RELEASES_URL
         );
         assert_eq!(
-            safe_release_url("https://github.com/Microck/enquadre/releases/tag/v0.2.0%2f.."),
+            safe_release_url("https://github.com/basithladdu/blink/releases/tag/v0.2.0%2f.."),
             RELEASES_URL
         );
         assert_eq!(
-            safe_release_url("https://github.com/Microck/enquadre/releases/tag\\..\\evil"),
+            safe_release_url("https://github.com/basithladdu/blink/releases/tag\\..\\evil"),
             RELEASES_URL
         );
         assert_eq!(
-            safe_release_url("https://github.com/Microck/enquadre/releases/tag/v0.2.0"),
-            "https://github.com/Microck/enquadre/releases/tag/v0.2.0"
+            safe_release_url("https://github.com/basithladdu/blink/releases/tag/v0.2.0"),
+            "https://github.com/basithladdu/blink/releases/tag/v0.2.0"
         );
     }
 
@@ -1081,14 +1087,14 @@ mod tests {
     fn skips_large_release_body_linearly_and_persists_attempt_state() {
         let big_body = "note ✨ ".repeat(20_000);
         let payload = format!(
-            r#"{{"body":"{big_body}","tag_name":"v0.3.0","html_url":"https://github.com/Microck/enquadre/releases/tag/v0.3.0","draft":false,"prerelease":false}}"#
+            r#"{{"body":"{big_body}","tag_name":"v0.3.0","html_url":"https://github.com/basithladdu/blink/releases/tag/v0.3.0","draft":false,"prerelease":false}}"#
         );
         let current = Version::parse("0.1.2").unwrap();
         assert_eq!(
             evaluate_release(&current, &payload).unwrap(),
             CheckResult::UpdateAvailable(Release {
                 version: Version::parse("0.3.0").unwrap(),
-                url: "https://github.com/Microck/enquadre/releases/tag/v0.3.0".into(),
+                url: "https://github.com/basithladdu/blink/releases/tag/v0.3.0".into(),
                 manifest: None,
             })
         );
@@ -1144,13 +1150,13 @@ mod tests {
     fn rejects_malformed_non_object_or_missing_tag_json() {
         assert!(parse_latest_release("not json").is_err());
         assert!(parse_latest_release("[1, 2, 3]").is_err());
-        assert!(parse_latest_release(r#"{"html_url":"https://github.com/Microck/enquadre/releases"}"#).is_err());
+        assert!(parse_latest_release(r#"{"html_url":"https://github.com/basithladdu/blink/releases"}"#).is_err());
         // Null or non-string html_url falls back to the tag URL.
         let release = parse_latest_release(r#"{"tag_name":"v0.2.0","html_url":null}"#)
             .unwrap()
             .unwrap();
         assert_eq!(release.version, Version::parse("0.2.0").unwrap());
-        assert_eq!(release.url, "https://github.com/Microck/enquadre/releases/tag/v0.2.0");
+        assert_eq!(release.url, "https://github.com/basithladdu/blink/releases/tag/v0.2.0");
         assert!(release.manifest.is_none());
     }
 
@@ -1158,16 +1164,16 @@ mod tests {
     fn validates_download_urls_strictly() {
         assert_eq!(
             safe_download_url(
-                "https://github.com/Microck/enquadre/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg"
+                "https://github.com/basithladdu/blink/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg"
             ),
-            Some("https://github.com/Microck/enquadre/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg")
+            Some("https://github.com/basithladdu/blink/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg")
         );
         assert!(safe_download_url("https://evil.example/enquadre.dmg").is_none());
-        assert!(safe_download_url("https://github.com/Microck/enquadre/releases/tag/v0.2.0").is_none());
-        assert!(safe_download_url("https://github.com/Microck/enquadre/releases/download/../../other/file").is_none());
-        assert!(safe_download_url("https://github.com/Microck/enquadre/releases/download/v0.2.0/%2e%2e/x").is_none());
-        assert!(safe_download_url("https://github.com/Microck/enquadre/releases/download/v0.2.0/a?foo=1").is_none());
-        assert!(safe_download_url("https://github.com/Microck/enquadre/releases/download/v0.2.0/a#frag").is_none());
+        assert!(safe_download_url("https://github.com/basithladdu/blink/releases/tag/v0.2.0").is_none());
+        assert!(safe_download_url("https://github.com/basithladdu/blink/releases/download/../../other/file").is_none());
+        assert!(safe_download_url("https://github.com/basithladdu/blink/releases/download/v0.2.0/%2e%2e/x").is_none());
+        assert!(safe_download_url("https://github.com/basithladdu/blink/releases/download/v0.2.0/a?foo=1").is_none());
+        assert!(safe_download_url("https://github.com/basithladdu/blink/releases/download/v0.2.0/a#frag").is_none());
     }
 
     #[test]
@@ -1233,12 +1239,12 @@ mod tests {
         // Parsing latest.json with signed manifest keeps only valid download assets.
         let payload = serde_json::json!({
             "tag_name": "v0.2.0",
-            "html_url": "https://github.com/Microck/enquadre/releases/tag/v0.2.0",
+            "html_url": "https://github.com/basithladdu/blink/releases/tag/v0.2.0",
             "sha256sums": SUMS,
             "sha256sums_sig": SIG_020,
             "assets": {
                 "enquadre-0.2.0-macos-arm64.dmg": {
-                    "url": "https://github.com/Microck/enquadre/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg",
+                    "url": "https://github.com/basithladdu/blink/releases/download/v0.2.0/enquadre-0.2.0-macos-arm64.dmg",
                     "size": 2_040_288
                 },
                 "evil.dmg": {

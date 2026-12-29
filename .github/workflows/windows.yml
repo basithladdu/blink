@@ -24,7 +24,7 @@ jobs:
         run: Expand-Archive files/samples.zip samples; if (Test-Path samples/film.ps1) { samples/film.ps1 -Setup files/Blink-Setup.exe -Shots shots } else { tools/store-pictures.ps1 -Setup files/Blink-Setup.exe -Samples samples -Shots shots }
       - name: Install, use, uninstall
         if: ${{ !inputs.pictures }}
-        env: { RECORD_AT: '676,40', RECORD_AT2: '676,40' } # the machine's screen is 1024 x 768
+        env: { RECORD_AT: '658,40', RECORD_AT2: '658,40' } # the machine's screen is 1024 x 768
         shell: pwsh
         run: tools/check-install.ps1 -Setup files/Blink-Setup.exe -Shots shots
       - name: Store package

@@ -7,6 +7,7 @@ mod long;
 mod more;
 mod overlay;
 mod pin;
+mod hear;
 mod rec;
 mod shortcut;
 mod thumb;

@@ -12,30 +12,25 @@ use gpui::{
 };
 use std::borrow::Cow;
 
-// edit.here "Alloy" dark theme tokens.
-pub(crate) const BG: u32 = 0x171719; // neutral-1: header and stage
-pub(crate) const RAISED: u32 = 0x2a2a2e; // neutral-3: label pills, logo plate
-pub(crate) const TRACK: u32 = 0x3b3b40; // neutral-4: slider track
-pub(crate) const MUTED: u32 = 0x80808a; // neutral-6: disabled icons only (3.5:1, too faint for text)
-pub(crate) const QUIET: u32 = 0x9696a0; // quiet labels: 4.6:1 on the panel
-pub(crate) const SUBTLE: u32 = 0xababb4; // neutral-7: number badges, values
-pub(crate) const TEXT: u32 = 0xfafafa; // neutral-10
-// Burgundy accent (Blink's own; edit.here uses lavender). ACCENT is the light wine used
-// for lines, rings and slider fills on the dark stage; the Save button uses the deeper
-// BUTTON_* shades with light text. Values are OKLCH hue 4 at L 0.70 / 0.50 / 0.44 / 0.54.
-pub(crate) const ACCENT: u32 = 0xe07a95;
-pub(crate) const ACCENT_TEXT: u32 = 0x202023;
-pub(crate) const BUTTON_TOP: u32 = 0xa43459;
-pub(crate) const BUTTON_BOTTOM: u32 = 0x8d264a;
-pub(crate) const BUTTON_HOVER: u32 = 0xb43e64;
-pub(crate) const BUTTON_PRESSED: u32 = 0x7d2142;
-pub(crate) const BURGUNDY: u32 = 0x721e3b;
+// Blink's own look, the same as on blink.wedevit.in: dark ink, and the yellow of its face.
+pub(crate) const BG: u32 = 0x1c1830; // ink: header and stage
+pub(crate) const RAISED: u32 = 0x2c2744; // label pills, logo plate
+pub(crate) const TRACK: u32 = 0x443e60; // slider track
+pub(crate) const MUTED: u32 = 0x857f9c; // disabled icons only, too faint for text
+pub(crate) const QUIET: u32 = 0xa8a2bf; // quiet labels
+pub(crate) const SUBTLE: u32 = 0xbdb8cf; // number badges, values
+pub(crate) const TEXT: u32 = 0xfafafa;
+// The yellow, for lines, rings, sliders and the main button, which has ink letters on it.
+pub(crate) const ACCENT: u32 = 0xfbb518;
+pub(crate) const ACCENT_TEXT: u32 = 0x1c1830;
+pub(crate) const BUTTON_HOVER: u32 = 0xffc94d;
+pub(crate) const BUTTON_PRESSED: u32 = 0xe88f00; // its eyelid
 pub(crate) const EDGE: u32 = 0x80808a33; // inset 1px edge on raised controls
 pub(crate) const HOVER: u32 = 0x80808a26;
 pub(crate) const PRESSED: u32 = 0x80808a40;
-// Neutral, not the accent: it must read on the panel and on the burgundy Save button alike.
+// Neutral, not the accent: it must read on the panel and on the yellow Save button alike.
 pub(crate) const FOCUS: u32 = 0xfafafa99;
-pub(crate) const DOT: u32 = 0x55555d8c; // stage dot grid
+pub(crate) const DOT: u32 = 0x5a53788c; // stage dot grid
 
 pub(crate) const UI_FONT: &str = "Inter";
 pub(crate) const MONO_FONT: &str = "Ioskeley Mono";
@@ -169,23 +164,41 @@ pub(crate) fn raised<E: Styled>(element: E) -> E {
     element
         .bg(linear_gradient(
             180.,
-            linear_color_stop(rgb(0x2c2c2f), 0.),
-            linear_color_stop(rgb(0x19191b), 1.),
+            linear_color_stop(rgb(0x2f2949), 0.),
+            linear_color_stop(rgb(0x1c1830), 1.),
         ))
         .border_color(rgba(EDGE))
         .shadow(control_shadow())
 }
 
-/// Blink's burgundy primary button fill, hover, and pressed states.
+/// The main button: yellow with ink letters, and its hover and pressed states.
 pub(crate) fn primary_fill<E: Styled + InteractiveElement + gpui::StatefulInteractiveElement>(element: E) -> E {
     element
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(rgb(BUTTON_TOP), 0.),
-            linear_color_stop(rgb(BUTTON_BOTTOM), 1.),
-        ))
+        .bg(rgb(ACCENT))
+        .text_color(rgb(ACCENT_TEXT))
         .hover(|s| s.bg(rgb(BUTTON_HOVER)))
         .active(|s| s.bg(rgb(BUTTON_PRESSED)))
+}
+
+/// Blink's face on a yellow card, `height` tall. `sad` is the one with the puppy eyes.
+pub(crate) fn face_card(sad: bool, height: f32) -> gpui::Div {
+    static FACES: [std::sync::OnceLock<std::sync::Arc<gpui::RenderImage>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let picture = FACES[usize::from(sad)].get_or_init(|| {
+        let art = crate::chrome::face(3., sad);
+        // The edges are over the same yellow, so nothing of the picture is clear.
+        let image = image::RgbaImage::from_raw(art.width, art.height, art.rgba).expect("a whole picture");
+        crate::edit::display_frame(image)
+    });
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(height))
+        .rounded(px(10.))
+        .bg(rgb(ACCENT))
+        .child(gpui::img(picture.clone()).h(px(height - 16.)).w(px((height - 16.) * 220. / 160.)))
 }
 
 /// The floating panel used by the dock, trays, menus and the zoom pill.
@@ -198,8 +211,8 @@ pub(crate) fn panel() -> gpui::Div {
         .border_color(rgba(EDGE))
         .bg(linear_gradient(
             180.,
-            linear_color_stop(rgb(0x2e2e31), 0.),
-            linear_color_stop(rgb(0x1f1f22), 1.),
+            linear_color_stop(rgb(0x2a2443), 0.),
+            linear_color_stop(rgb(0x1c1830), 1.),
         ))
         .shadow(vec![
             BoxShadow {
@@ -448,7 +461,7 @@ fn track(t: f32) -> gpui::Div {
         .w(px(32.))
         .h(px(18.))
         .rounded_full()
-        .bg(rgb(mix(0x3b3b40, ACCENT, t)))
+        .bg(rgb(mix(TRACK, ACCENT, t)))
         .child(
             div()
                 .absolute()
@@ -456,7 +469,7 @@ fn track(t: f32) -> gpui::Div {
                 .left(px(2. + 14. * t))
                 .size(px(14.))
                 .rounded_full()
-                .bg(rgb(mix(SUBTLE, 0x202023, t))),
+                .bg(rgb(mix(SUBTLE, ACCENT_TEXT, t))),
         )
 }
 

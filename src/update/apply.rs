@@ -1497,13 +1497,13 @@ mod tests {
 
         let release = Release {
             version: crate::update::Version::parse("0.2.0").unwrap(),
-            url: "https://github.com/Microck/enquadre/releases/tag/v0.2.0".into(),
+            url: "https://github.com/basithladdu/blink/releases/tag/v0.2.0".into(),
             manifest: Some(crate::update::SignedManifest {
                 sha256sums: "abc  enquadre-0.2.0-windows-x64-Setup.exe\n".into(),
                 sha256sums_sig: "untrusted comment: sig\nRWQ=\n".into(),
                 assets: vec![crate::update::ReleaseAsset {
                     name: "enquadre-0.2.0-windows-x64-Setup.exe".into(),
-                    url: "https://github.com/Microck/enquadre/releases/download/v0.2.0/enquadre-0.2.0-windows-x64-Setup.exe".into(),
+                    url: "https://github.com/basithladdu/blink/releases/download/v0.2.0/enquadre-0.2.0-windows-x64-Setup.exe".into(),
                     size: 1_234_567,
                 }],
             }),
@@ -1526,7 +1526,7 @@ mod tests {
         let tray_lock = dir.path().join("tray.lock");
         let release = Release {
             version: crate::update::Version::parse("0.2.0").unwrap(),
-            url: "https://github.com/Microck/enquadre/releases/tag/v0.2.0".into(),
+            url: "https://github.com/basithladdu/blink/releases/tag/v0.2.0".into(),
             manifest: None,
         };
 

@@ -5,8 +5,8 @@ use super::*;
 use chrome::Tool;
 use std::sync::Arc;
 
-/// Selection outline and snap highlight: the editor's burgundy accent (#e07a95).
-pub(super) const ACCENT: [u8; 3] = [0xe0, 0x7a, 0x95];
+/// Selection outline and snap highlight: Blink's yellow (#fbb518).
+pub(super) const ACCENT: [u8; 3] = [0xfb, 0xb5, 0x18];
 
 /// One selection: its rectangle, and for Freehand the line drawn, else empty.
 #[derive(Clone)]
@@ -171,7 +171,7 @@ impl Overlay {
     fn place_tools(&mut self, at: Point) {
         // Only offered over a browser, so the strip stays short everywhere else.
         let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
-        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Page, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay]
+        self.tools = [Tool::Area, Tool::Free, Tool::Screen, Tool::All, Tool::Again, Tool::Page, Tool::Long, Tool::Words, Tool::Record, Tool::Several, Tool::Delay, Tool::Close]
             .into_iter()
             .filter(|tool| match tool {
                 Tool::All => screens > 1,
@@ -535,6 +535,19 @@ pub(super) fn start_capture(trigger: settings::Trigger) {
     begin_countdown(quick, delay);
 }
 
+/// Opens the capture screen with `tool` already picked, as if its button had been clicked.
+pub(super) fn start_with(tool: Tool) {
+    if rec::active() {
+        return rec::stop();
+    }
+    // Copied like a click on the strip: a quick-copy setting must not skip the tool.
+    capture(settings::QuickActions::default());
+    let hwnd = APP.with(|app| app.borrow().overlay.as_ref().map(|_| app.borrow().window));
+    if let Some(hwnd) = hwnd {
+        use_tool(hwnd, tool);
+    }
+}
+
 pub(super) fn start_delayed_capture(seconds: u8) {
     let quick = APP.with(|app| app.borrow().capture_settings.quick_actions(settings::Trigger::Main));
     begin_countdown(quick, seconds);
@@ -890,14 +903,19 @@ fn quick_action(hwnd: HWND) {
 /// Closes the capture screen and copies the words in the selection as text.
 fn copy_words(hwnd: HWND) {
     let taken = APP.with(|app| {
-        let app = app.borrow();
-        app.overlay.as_ref().filter(|overlay| overlay.sel.selected).map(|overlay| (overlay.crop(), app.tray as usize))
+        app.borrow().overlay.as_ref().filter(|overlay| overlay.sel.selected).map(|overlay| overlay.crop())
     });
-    let Some((image, tray)) = taken else {
+    let Some(image) = taken else {
         return;
     };
     crate::sound::play(crate::sound::Cue::Shutter);
     close(hwnd, true);
+    read_words(image);
+}
+
+/// Copies the words and QR codes in `image` as text, and says so.
+fn read_words(image: RgbaImage) {
+    let tray = APP.with(|app| app.borrow().tray) as usize;
     // Reading takes a moment, so it stays off this thread.
     run_worker(move || {
         let codes = crate::ocr::codes(&image);
@@ -996,6 +1014,9 @@ fn use_tool(hwnd: HWND, tool: Tool) {
             }
         }
         Tool::Several => toggle_several(hwnd),
+        Tool::Close => {
+            close(hwnd, true);
+        }
         Tool::Page => {
             let browser = close(hwnd, true);
             match long::page_area(browser) {
@@ -1125,6 +1146,10 @@ fn shots_action(hwnd: HWND, action: Action) {
         return;
     };
     crate::sound::play(crate::sound::Cue::Shutter);
+    if matches!(action, Action::Pin | Action::Words) {
+        close(hwnd, true);
+        return pin_or_read(images, action);
+    }
     if action == Action::Edit {
         let handoff = Handoff {
             image: stack(&images),
@@ -1199,7 +1224,19 @@ fn stacks_pictures_top_to_bottom() {
     assert_eq!(all.get_pixel(4, 14).0, [4, 5, 6, 255]);
 }
 
+fn pin_or_read(images: Vec<RgbaImage>, action: Action) {
+    thumb::back();
+    if action == Action::Words {
+        return read_words(stack(&images));
+    }
+    images.into_iter().for_each(pin::open);
+}
+
 pub(super) fn selection_action(hwnd: HWND, action: Action) {
+    if action == Action::Close {
+        close(hwnd, true);
+        return;
+    }
     if action == Action::Add {
         return add_shot(hwnd);
     }
@@ -1231,6 +1268,10 @@ pub(super) fn selection_action(hwnd: HWND, action: Action) {
         } else {
             alert(hwnd, "Could not open the editor.");
         }
+    } else if matches!(action, Action::Pin | Action::Words) {
+        let image = APP.with(|app| app.borrow().overlay.as_ref().unwrap().crop());
+        close(hwnd, true);
+        pin_or_read(vec![image], action);
     } else {
         let image = APP.with(|app| app.borrow().overlay.as_ref().unwrap().crop());
         // The capture screen closes on its own; a quiet tray notification confirms it when enabled.

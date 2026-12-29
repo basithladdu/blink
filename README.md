@@ -44,7 +44,7 @@ A small picture waits in the corner:
 - **Click it** to paste where you were typing.
 - **Drag it** into Claude, WhatsApp, an email or a folder.
 - **Take a few in a row** and they pile up, on top of your other windows. Drag the pile and they all go together.
-- **Pin** keeps the picture on top of your other windows. Drag to move it, scroll to resize it, press the cross to close it.
+- **Pin** keeps the picture on top of your other windows. Drag to move it, scroll to resize it, hold Ctrl and scroll to see through it, press the cross to close it. Right-click it to let clicks go through to the window behind.
 - **Paste path** for a code editor. In a terminal, <kbd>Ctrl</kbd> + <kbd>V</kbd> gives you the file path by itself.
 
 It never presses Send.
@@ -71,7 +71,7 @@ Arrows, pen, highlighter, shapes, text, numbered steps, spotlight, crop, frames 
 
 ### Record the screen
 
-Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, pick **Record**, then click a window or drag a box. Choose **Record video** (MP4) or **Record GIF**. Press **Stop**, or the same keys again, and the file is ready to paste or drag into a chat. It is also in the gallery. Blink does not record sound. A GIF stops by itself after two minutes.
+Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, pick **Record**, then click a window or drag a box. Choose **Record video** (MP4) or **Record GIF**. Blink counts 3, 2, 1 and begins. **Pause** stops it for a while, and that time is not in the video. Press **Stop**, or the same keys again, and the file is ready to paste or drag into a chat. It is also in the gallery. To record what the PC plays, or your voice, press **Sound** or **Mic** on the bar first. Both are off until you switch them on. A GIF never has sound. A GIF stops by itself after two minutes.
 
 ### Hide private details
 
@@ -123,7 +123,7 @@ Right-click Blink near the clock, press **Change keys**, then **Change**, and pr
 
 **Want the old one back?** Windows Settings → Apps → Installed apps → Blink → Uninstall. <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the Snipping Tool again. Your screenshots stay in Pictures, in the Blink folder.
 
-**Privacy.** Blink sends nothing to us, unless you ask for a date that others can check. Then it sends the picture's fingerprint (64 letters and numbers), never the picture. No account, no tracking, no cloud. Your screenshots stay on your PC.
+**Privacy.** Blink sends nothing to us by itself. If you ask for a date that others can check, it sends the picture's fingerprint (64 letters and numbers), never the picture. If you check for updates, it asks our site for the newest version number. No account, no tracking, no cloud. Your screenshots stay on your PC.
 
 ## Blink is built on enquadre
 

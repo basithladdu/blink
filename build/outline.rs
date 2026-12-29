@@ -84,7 +84,7 @@ pub fn generate(out: &Path) {
         ("PASTE", "Paste"), ("PASTE_PATH", "Paste path"), ("THUMB_TIP", "Click to paste, or drag it anywhere"),
         ("THUMB_TIP_ALL", "Drag them all anywhere, or click to paste"), ("GALLERY", "Gallery"), ("PIN", "Pin"),
         ("T_RECORD", "Record"), ("RECORD_HINT", "Click a window, or drag a box over what you want to record."),
-        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_CANCEL", "Cancel"), ("REC_STOP", "Stop"),
+        ("REC_VIDEO", "Record video"), ("REC_GIF", "Record GIF"), ("REC_CANCEL", "Cancel"), ("SOUND_ON", "Sound: on"), ("SOUND_OFF", "Sound: off"), ("MIC_ON", "Mic: on"), ("MIC_OFF", "Mic: off"), ("REC_STOP", "Stop"), ("REC_PAUSE", "Pause"), ("REC_RESUME", "Continue"),
         ("PLAY", "Play"), ("FOLDER", "Folder"), ("OPEN", "Open"), ("MORE", "More")] {
         let width = advance(label);
         let path = outline(label, "Inter", 14, &fonts);

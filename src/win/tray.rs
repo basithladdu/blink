@@ -480,6 +480,15 @@ pub(super) fn tray_menu(hwnd: HWND) {
     const CREDIT: usize = 17;
     const KEYS: usize = 18;
     const DELAY: usize = 20; // 20 + seconds
+    const PIN: usize = 19;
+    const CATCH: usize = 40;
+    const KIND: usize = 50; // 50 + place in KINDS
+    const KINDS: [(chrome::Tool, &str); 4] = [
+        (chrome::Tool::Free, "Freehand"),
+        (chrome::Tool::Screen, "Full screen"),
+        (chrome::Tool::Words, "Copy words"),
+        (chrome::Tool::Record, "Record video or GIF"),
+    ];
     let previous = unsafe { GetForegroundWindow() };
     let (takeover, shortcut, snap, magnifier, cursor, icon_only, available_update, updating) = APP.with(|app| {
         let app = app.borrow();
@@ -496,19 +505,23 @@ pub(super) fn tray_menu(hwnd: HWND) {
     });
     // The shortcut sits right-aligned after the tab, where menus show accelerators.
     let shortcut = if takeover { Some("Win+Shift+S".to_owned()) } else { shortcut };
-    let capture_label = shortcut.as_ref().map_or("Capture".to_owned(), |s| format!("Capture\t{s}"));
+    let capture_label = shortcut.as_ref().map_or("Area or window".to_owned(), |s| format!("Area or window\t{s}"));
     let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
     // CF_DIB = 8: any bitmap on the clipboard, which Windows converts on request.
     let has_image = unsafe { IsClipboardFormatAvailable(8) } != 0;
     unsafe {
         let popup = CreatePopupMenu();
         AppendMenuW(popup, MF_STRING, CAPTURE, text16(&capture_label).as_ptr());
+        for (i, (_, label)) in KINDS.iter().enumerate() {
+            AppendMenuW(popup, MF_STRING, KIND + i, text16(label).as_ptr());
+        }
         // Delayed capture: time to open a menu or hover something before the screen is taken.
         let delays = CreatePopupMenu();
         for seconds in [3, 5, 10] {
             AppendMenuW(delays, MF_STRING, DELAY + seconds, text16(&format!("In {seconds} seconds")).as_ptr());
         }
         AppendMenuW(popup, MF_POPUP, delays as usize, w!("Delayed capture"));
+        AppendMenuW(popup, MF_SEPARATOR, 0, null());
         let gallery_label = shortcut.as_ref().map_or("Gallery".to_owned(), |s| format!("Gallery\t{s}, then G"));
         AppendMenuW(popup, MF_STRING, GALLERY, text16(&gallery_label).as_ptr());
         AppendMenuW(popup, MF_STRING, OPEN, w!("Open image..."));
@@ -525,6 +538,10 @@ pub(super) fn tray_menu(hwnd: HWND) {
             PASTE,
             w!("Edit clipboard image"),
         );
+        AppendMenuW(popup, MF_STRING | if has_image { MF_ENABLED } else { MF_GRAYED }, PIN, w!("Pin clipboard image"));
+        if pin::any_through() {
+            AppendMenuW(popup, MF_STRING, CATCH, w!("Make pinned pictures clickable again"));
+        }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
         AppendMenuW(popup, MF_STRING | check(takeover), TAKEOVER, w!("Use Win+Shift+S and Print Screen"));
         AppendMenuW(popup, MF_STRING, KEYS, w!("Change keys..."));
@@ -549,7 +566,7 @@ pub(super) fn tray_menu(hwnd: HWND) {
         );
         AppendMenuW(popup, MF_STRING | check(starts_with_windows()), STARTUP, w!("Start with Windows"));
         AppendMenuW(popup, MF_STRING, SETTINGS, w!("Settings..."));
-        if crate::update::ENABLED && !crate::update::install_method().is_managed() {
+        if crate::update::enabled() && !crate::update::install_method().is_managed() {
             let (label, flags) = if updating {
                 ("Updating...".to_owned(), MF_STRING | MF_GRAYED)
             } else {
@@ -610,6 +627,17 @@ pub(super) fn tray_menu(hwnd: HWND) {
                 }
                 None => alert(null_mut(), "The clipboard has no image."),
             },
+            PIN => match pixels::paste(hwnd) {
+                Some(image) => pin::open(image),
+                None => alert(null_mut(), "The clipboard has no image."),
+            },
+            CATCH => pin::catch_clicks(),
+            n if (KIND..KIND + KINDS.len()).contains(&n) => {
+                // The menu fades out for a moment, and must not be in the picture.
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                DwmFlush();
+                start_with(KINDS[n - KIND].0);
+            }
             GALLERY => open_gallery(),
             TAKEOVER => {
                 let _ = update_capture_settings(|saved| saved.takeover = !saved.takeover);
@@ -723,7 +751,7 @@ pub(super) fn init_tray() -> bool {
             open_shortcut_window("--settings");
         }
         let tray_addr = tray as usize;
-        if crate::update::ENABLED {
+        if crate::update::enabled() {
         crate::update::spawn_background_check(move |release| {
             post_update_result(
                 tray_addr as HWND,

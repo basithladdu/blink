@@ -188,13 +188,13 @@ impl Frame<'_> {
             )?;
         }
         if let Some(guides) = sel.guides() {
-            self.fill(0xe07a95, &guides.map(|[x, y, right, bottom]| Rectangle {
+            self.fill(0xfbb518, &guides.map(|[x, y, right, bottom]| Rectangle {
                 x: x as i16, y: y as i16, width: (right - x) as u16, height: (bottom - y) as u16,
             }))?;
         }
         if let Some([x, y, right, bottom]) = live {
             let (w, h) = (right - x, bottom - y);
-            self.outline([x, y, right, bottom], 0xe07a95, line)?;
+            self.outline([x, y, right, bottom], 0xfbb518, line)?;
             let badge = chrome::badge(k, &format!("{w} × {h}"));
             let above = y - (6. * k) as i32 - badge.height as i32;
             let bx = x.min(i32::from(self.width) - badge.width as i32).max(0);
@@ -235,7 +235,7 @@ impl Frame<'_> {
                 side as u16,
                 side as u16,
             )?;
-            self.outline([x, y, x + side, y + side], 0xe07a95, line)?;
+            self.outline([x, y, x + side, y + side], 0xfbb518, line)?;
             let px_sample = px.clamp(0, i32::from(self.width) - 1);
             let py_sample = py.clamp(0, i32::from(self.height) - 1);
             let pixel = read_pixels(c, self.argb, [px_sample, py_sample, px_sample + 1, py_sample + 1])?;

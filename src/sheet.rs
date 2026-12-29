@@ -82,7 +82,7 @@ pub fn chunk(file: &mut impl Write, kind: &[u8; 4], bytes: &[u8]) -> io::Result<
     let all = [&kind[..], bytes].concat();
     file.write_all(&(bytes.len() as u32).to_be_bytes())?;
     file.write_all(&all)?;
-    file.write_all(&crate::office::crc32(&all).to_be_bytes())
+    file.write_all(&crate::seal::crc32(&all).to_be_bytes())
 }
 
 #[test]

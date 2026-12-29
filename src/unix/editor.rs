@@ -192,7 +192,7 @@ fn save_with_dialog(
 ) -> gpui::Task<bool> {
     let folder = settings::load().save_folder();
     let now = chrono_name();
-    let name = format!("Enquadre {now}.{}", format.extension());
+    let name = format!("Blink {now}.{}", format.extension());
     let answer = cx.prompt_for_new_path(&folder, Some(&name));
     cx.spawn(async move |cx| {
         let saved = match answer.await {

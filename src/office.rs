@@ -4,6 +4,7 @@
 //! here, so all of it can be tested.
 
 use crate::ocr::Word;
+use crate::seal::crc32;
 use image::{RgbImage, Rgba, RgbaImage, imageops};
 
 const WHITE: Rgba<u8> = Rgba([255; 4]);
@@ -213,16 +214,6 @@ fn paged(pages: &[((f32, f32), f32, RgbImage)], limit: Option<usize>, edge: f32)
     }
     out.extend(format!("trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{table}\n%%EOF\n", starts.len() + 1).bytes());
     (limit.is_none_or(|limit| out.len() <= limit)).then_some(out)
-}
-
-pub fn crc32(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(!0u32, |mut crc, &byte| {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = crc >> 1 ^ if crc & 1 == 1 { 0xedb8_8320 } else { 0 };
-        }
-        crc
-    })
 }
 
 /// A zip file with its entries stored as they are: pictures do not get smaller anyway.

@@ -46,12 +46,12 @@ fn launch_path() -> Option<PathBuf> {
 fn login_item() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") {
-        home.join("Library/LaunchAgents/dev.micr.enquadre.plist")
+        home.join("Library/LaunchAgents/in.wedevit.blink.plist")
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".config"))
-            .join("autostart/enquadre.desktop")
+            .join("autostart/blink.desktop")
     })
 }
 
@@ -110,7 +110,7 @@ fn toggle_login() {
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>dev.micr.enquadre</string>
+<key>Label</key><string>in.wedevit.blink</string>
 <key>ProgramArguments</key><array><string>{exe}</string></array>
 <key>RunAtLoad</key><true/>
 </dict></plist>
@@ -119,7 +119,7 @@ fn toggle_login() {
     } else {
         #[cfg(not(target_os = "macos"))]
         let exe = autostart_exec(std::path::Path::new(&*exe));
-        format!("[Desktop Entry]\nType=Application\nName=Enquadre\nExec={exe}\nX-GNOME-Autostart-enabled=true\n")
+        format!("[Desktop Entry]\nType=Application\nName=Blink\nExec={exe}\nX-GNOME-Autostart-enabled=true\n")
     };
     if let Some(dir) = item.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -229,18 +229,18 @@ fn activate(item: Item) {
                                 refresh();
                                 if release.can_install() {
                                     notify(&format!(
-                                        "Enquadre v{} is available. Choose Update to v{} from the menu.",
+                                        "Blink v{} is available. Choose Update to v{} from the menu.",
                                         release.version, release.version
                                     ));
                                 } else {
                                     notify(&format!(
-                                        "Enquadre v{} is available. Choose Update available in the tray menu to download.",
+                                        "Blink v{} is available. Choose Update available in the tray menu to download.",
                                         release.version
                                     ));
                                 }
                             }
                             Ok(crate::update::CheckResult::UpToDate) => {
-                                notify(&format!("Enquadre {} is up to date.", env!("CARGO_PKG_VERSION")));
+                                notify(&format!("Blink {} is up to date.", env!("CARGO_PKG_VERSION")));
                             }
                             Err(error) => notify(&format!("Could not check for updates: {error}")),
                         }
@@ -250,7 +250,7 @@ fn activate(item: Item) {
         }
         Item::Quit => {
             if state().lock().unwrap().updating {
-                notify("Enquadre is finishing an update.");
+                notify("Blink is finishing an update.");
                 return;
             }
             crate::debug::shutdown();
@@ -372,7 +372,7 @@ fn begin_update(
         guard.updating = true;
     }
     refresh();
-    notify(&format!("Updating to Enquadre v{}...", release.version));
+    notify(&format!("Updating to Blink v{}...", release.version));
     std::thread::spawn(move || match crate::update::install_update(&release) {
         Ok(installed) => match crate::update::spawn_after_exit(&installed.outcome, std::process::id()) {
             Ok(()) => {
@@ -439,12 +439,12 @@ fn start_tray() -> Option<std::fs::File> {
         refresh();
         if release.can_install() {
             notify(&format!(
-                "Enquadre v{} is available. Choose Update to v{} from the menu.",
+                "Blink v{} is available. Choose Update to v{} from the menu.",
                 release.version, release.version
             ));
         } else {
             notify(&format!(
-                "Enquadre v{} is available. Choose Update available in the tray menu to download.",
+                "Blink v{} is available. Choose Update available in the tray menu to download.",
                 release.version
             ));
         }
@@ -478,10 +478,10 @@ mod backend {
 
     impl ksni::Tray for Tray {
         fn id(&self) -> String {
-            "enquadre".into()
+            "blink".into()
         }
         fn title(&self) -> String {
-            "Enquadre".into()
+            "Blink".into()
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             [22, 32, 48]
@@ -587,7 +587,7 @@ mod backend {
 }
 
 #[cfg(target_os = "macos")]
-const DOCK_ICON_NOTIFICATION: &str = "dev.micr.enquadre.dock-icon";
+const DOCK_ICON_NOTIFICATION: &str = "in.wedevit.blink.dock-icon";
 
 /// Applies the macOS Dock visibility policy on the main thread: Regular shows the Dock icon,
 /// Accessory hides it while still allowing windows to activate and receive keyboard input.
@@ -860,7 +860,7 @@ mod backend {
         let settings_file = MenuItem::new("Settings…", true, None);
         let update = (!crate::update::install_method().is_managed())
             .then(|| MenuItem::new(update_label(true), true, None));
-        let quit = MenuItem::new("Quit Enquadre", true, None);
+        let quit = MenuItem::new("Quit Blink", true, None);
         let append_shared = |target: &Menu| {
             let _ = target.append_items(&[
                 &capture,
@@ -913,7 +913,7 @@ mod backend {
         // A template image: macOS tints it to match the menu bar.
         let sprite = icon_pixels(44, false);
         let icon = tray_icon::Icon::from_rgba(sprite.rgba, sprite.width, sprite.height).ok();
-        let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Enquadre");
+        let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Blink");
         let tray = match icon {
             Some(icon) => tray.with_icon_templated(icon),
             None => tray,
@@ -970,7 +970,7 @@ pub(super) mod platform {
             return;
         }
         let content = UNMutableNotificationContent::new();
-        content.setTitle(ns_string!("Enquadre"));
+        content.setTitle(ns_string!("Blink"));
         content.setBody(&NSString::from_str(message));
         let id = NSUUID::UUID().UUIDString();
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);

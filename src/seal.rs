@@ -3,12 +3,21 @@
 //! itself is never sent. It proves that this exact file existed at that time and was not changed
 //! since. It does not prove that what the picture shows is true.
 
-use crate::office::crc32;
 use sha2::{Digest, Sha256};
 
 const KEY: &[u8] = b"Blink-Seal\0";
 pub const HOST: &str = "blink.wedevit.in";
 const PATH: &str = "/api/seal";
+
+pub fn crc32(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(!0u32, |mut crc, &byte| {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = crc >> 1 ^ if crc & 1 == 1 { 0xedb8_8320 } else { 0 };
+        }
+        crc
+    })
+}
 
 pub fn print(png: &[u8]) -> String {
     Sha256::digest(png).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -59,6 +68,7 @@ mod tests {
         assert_eq!(made.len(), png.len() + 12 + KEY.len() + seal.len());
         assert!(with_seal(b"not a picture at all", &seal).is_none());
         // For the check page: BLINK_SEAL_TEST=1 asks the real address.
+        #[cfg(windows)]
         if std::env::var_os("BLINK_SEAL_TEST").is_some() {
             assert!(sealed(&png).unwrap().len() > png.len());
         }

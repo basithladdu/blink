@@ -309,7 +309,7 @@ pub(crate) fn notify(message: &str) {
     #[cfg(target_os = "macos")]
     platform::notify(message);
     #[cfg(target_os = "linux")]
-    let _ = Command::new("notify-send").args(["--app-name=Enquadre", "--expire-time=3000", "Enquadre", message]).spawn();
+    let _ = Command::new("notify-send").args(["--app-name=Blink", "--expire-time=3000", "Blink", message]).spawn();
 }
 
 /// Shows `path` selected in Finder, or in the file manager on Linux (through the freedesktop
@@ -340,7 +340,7 @@ pub(super) fn save_to_folder(image: &RgbaImage, format: Format) -> Result<PathBu
     let path = render::save_new(
         image,
         &folder,
-        &format!("Enquadre {}", chrono_name()),
+        &format!("Blink {}", chrono_name()),
         format,
         saved.quality,
     )
@@ -394,7 +394,7 @@ fn quick_saves_with_the_same_name_preserve_both_images() {
     std::fs::create_dir(&folder).unwrap();
     let first = RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 255]));
     let second = RgbaImage::from_pixel(1, 1, image::Rgba([4, 5, 6, 255]));
-    let stem = "Enquadre 2026-11-27 13.42.15";
+    let stem = "Blink 2026-11-27 13.42.15";
     let first_path = save_new_png(&first, &folder, stem).unwrap();
     let second_path = save_new_png(&second, &folder, stem).unwrap();
     let first_saved = image::open(&first_path);

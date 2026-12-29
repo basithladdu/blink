@@ -46,3 +46,8 @@ makensis -DVERSION=0.10.0 -DARCH=x64 -DEXE=<Blink.exe> -DLICENSE=<LICENSE> -DICO
 - The app sends nothing out by itself. A date that others can check sends the picture's fingerprint, never the picture. Checking for updates (off until switched on) reads `latest.json` from our site: change its version at every release.
 - Speed claims come from our own test, and say how it was done. Do not use enquadre's numbers as ours.
 - Pictures for the site and the readme use made-up people and `example.com`.
+
+## Linux, not released yet
+Blink also builds for Linux (x86-64, Ubuntu 24.04 or newer). Working: the shortcut, area and window capture, copy, save, the editor and settings. Only on Windows: the gallery, the picture in the corner, recording, long pages and the More menu. `packaging/linux/package.sh` makes an AppImage, a .deb, a .rpm and a plain folder. They were installed, used and removed on clean Ubuntu 24.04, Debian 13 and Fedora 43 with an X11 screen; on Fedora the shortcut could not be tested, as that machine passes key presses to no program. Wayland, which Ubuntu and Fedora use by default, was not tried. There Blink cannot claim a key: bind the command `blink --capture` in the desktop's keyboard settings.
+
+One library, xattr 0.2.3, needs a one-word fix to build: see `scripts/linux-preview.sh`.

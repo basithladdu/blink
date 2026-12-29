@@ -573,7 +573,7 @@ pub fn run(quick: settings::QuickActions) -> Result<(), String> {
         let viewport = app.viewporter.get().ok().map(|v| v.get_viewport(&surface, &qh, ()));
         let (mut layer, mut window) = (None, None);
         if let Some(shell) = &layer_shell {
-            let l = shell.create_layer_surface(&qh, surface.clone(), Layer::Overlay, Some("enquadre"), Some(output));
+            let l = shell.create_layer_surface(&qh, surface.clone(), Layer::Overlay, Some("blink"), Some(output));
             l.set_anchor(Anchor::all());
             l.set_exclusive_zone(-1);
             l.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
@@ -581,8 +581,8 @@ pub fn run(quick: settings::QuickActions) -> Result<(), String> {
             layer = Some(l);
         } else if let Some(shell) = &xdg_shell {
             let w = shell.create_window(surface.clone(), WindowDecorations::None, &qh);
-            w.set_title("Enquadre capture");
-            w.set_app_id("enquadre");
+            w.set_title("Blink capture");
+            w.set_app_id("blink");
             w.set_fullscreen(Some(output));
             w.commit();
             window = Some(w);

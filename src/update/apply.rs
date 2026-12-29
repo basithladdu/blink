@@ -144,13 +144,13 @@ fn tray_socket_file() -> Option<PathBuf> {
         .map(PathBuf::from)
         && is_private_owned_dir(&runtime_dir, uid)
     {
-        let sock = runtime_dir.join("enquadre-tray.sock");
+        let sock = runtime_dir.join("blink-tray.sock");
         if sock.as_os_str().len() <= 95 {
             return Some(sock);
         }
     }
     // Never use a shared world-writable directory directly; require a private 0700 per-user dir.
-    let private_dir = ensure_private_socket_dir(&std::env::temp_dir().join(format!("enquadre-{uid}")))?;
+    let private_dir = ensure_private_socket_dir(&std::env::temp_dir().join(format!("blink-{uid}")))?;
     let sock = private_dir.join("tray.sock");
     (sock.as_os_str().len() <= 95).then_some(sock)
 }
@@ -265,11 +265,11 @@ fn verify_owned_socket(sock: &Path) -> Result<bool, String> {
     let meta = match fs::symlink_metadata(sock) {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => return Err(format!("Could not inspect Enquadre tray socket: {err}")),
+        Err(err) => return Err(format!("Could not inspect Blink tray socket: {err}")),
     };
     if !meta.file_type().is_socket() || meta.uid() != current_euid() || (meta.mode() & 0o077) != 0 {
         return Err(
-            "The Enquadre tray socket has unexpected ownership or permissions. Update from the tray menu instead."
+            "The Blink tray socket has unexpected ownership or permissions. Update from the tray menu instead."
                 .to_owned(),
         );
     }
@@ -293,7 +293,7 @@ fn request_tray_update_at(
     }
     let Some(sock) = sock else {
         return TrayDispatch::Error(
-            "The running Enquadre tray could not be reached. Update from the tray menu instead."
+            "The running Blink tray could not be reached. Update from the tray menu instead."
                 .to_owned(),
         );
     };
@@ -313,7 +313,7 @@ fn request_tray_update_at(
         }
         if Instant::now() >= deadline {
             return TrayDispatch::Error(
-                "The running Enquadre tray could not be reached. Update from the tray menu instead."
+                "The running Blink tray could not be reached. Update from the tray menu instead."
                     .to_owned(),
             );
         }
@@ -326,7 +326,7 @@ fn request_tray_update_at(
     line.push('\n');
     if stream.write_all(line.as_bytes()).is_err() || stream.flush().is_err() {
         return TrayDispatch::Error(
-            "Could not send the update request to the running Enquadre tray.".to_owned(),
+            "Could not send the update request to the running Blink tray.".to_owned(),
         );
     }
     let _ = stream.shutdown(Shutdown::Write);
@@ -338,11 +338,11 @@ fn request_tray_update_at(
     };
     if !read_ok || reply.trim().is_empty() {
         return TrayDispatch::Error(
-            "The Enquadre tray closed before finishing the update.".to_owned(),
+            "The Blink tray closed before finishing the update.".to_owned(),
         );
     }
     let Ok(value) = serde_json::from_str::<serde_json::Value>(reply.trim()) else {
-        return TrayDispatch::Error("Unexpected reply from the Enquadre tray.".to_owned());
+        return TrayDispatch::Error("Unexpected reply from the Blink tray.".to_owned());
     };
     if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         TrayDispatch::Completed
@@ -350,7 +350,7 @@ fn request_tray_update_at(
         let msg = value
             .get("error")
             .and_then(serde_json::Value::as_str)
-            .unwrap_or("The update failed in the Enquadre tray.");
+            .unwrap_or("The update failed in the Blink tray.");
         TrayDispatch::Error(msg.to_owned())
     }
 }
@@ -497,7 +497,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
         }
         if Instant::now() >= deadline {
             return TrayDispatch::Error(
-                "The running Enquadre tray could not be reached. Update from the tray menu instead."
+                "The running Blink tray could not be reached. Update from the tray menu instead."
                     .to_owned(),
             );
         }
@@ -508,7 +508,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
     let event_name = win_reply_event_name(&reply_id);
     let event = EventGuard(unsafe { CreateEventW(null(), 1, 0, event_name.as_ptr()) });
     if event.0.is_null() {
-        return TrayDispatch::Error("Could not coordinate update with the Enquadre tray.".to_owned());
+        return TrayDispatch::Error("Could not coordinate update with the Blink tray.".to_owned());
     }
 
     let mut payload = encode_win_update_request(&reply_id, release);
@@ -534,7 +534,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
     };
     if sent == 0 {
         return TrayDispatch::Error(
-            "The running Enquadre tray did not respond. Update from the tray menu instead."
+            "The running Blink tray did not respond. Update from the tray menu instead."
                 .to_owned(),
         );
     }
@@ -543,7 +543,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
     }
     if result != COPYDATA_ACCEPTED {
         return TrayDispatch::Error(
-            "The running Enquadre tray rejected the update request.".to_owned(),
+            "The running Blink tray rejected the update request.".to_owned(),
         );
     }
 
@@ -553,11 +553,11 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
     let _ = fs::remove_file(&reply_path);
     let Some(text) = text else {
         return TrayDispatch::Error(
-            "The Enquadre tray did not report an update result.".to_owned(),
+            "The Blink tray did not report an update result.".to_owned(),
         );
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return TrayDispatch::Error("Unexpected reply from the Enquadre tray.".to_owned());
+        return TrayDispatch::Error("Unexpected reply from the Blink tray.".to_owned());
     };
     if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         TrayDispatch::Completed
@@ -565,7 +565,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
         let msg = value
             .get("error")
             .and_then(serde_json::Value::as_str)
-            .unwrap_or("The update failed in the Enquadre tray.");
+            .unwrap_or("The update failed in the Blink tray.");
         TrayDispatch::Error(msg.to_owned())
     }
 }
@@ -683,7 +683,7 @@ pub fn spawn_after_exit(outcome: &InstallOutcome, wait_pid: u32) -> Result<(), S
                     .arg(program)
                     .args(["--args", "--wait-pid", &wait_pid.to_string()])
                     .spawn()
-                    .map_err(|e| format!("Could not relaunch Enquadre: {e}"))?;
+                    .map_err(|e| format!("Could not relaunch Blink: {e}"))?;
                 Ok(())
             }
             #[cfg(target_os = "linux")]
@@ -698,7 +698,7 @@ pub fn spawn_after_exit(outcome: &InstallOutcome, wait_pid: u32) -> Result<(), S
                     .env_remove("OWD")
                     .env_remove("ENQUADRE_REPORT_FD")
                     .spawn()
-                    .map_err(|e| format!("Could not relaunch Enquadre: {e}"))?;
+                    .map_err(|e| format!("Could not relaunch Blink: {e}"))?;
                 Ok(())
             }
             #[cfg(windows)]
@@ -706,7 +706,7 @@ pub fn spawn_after_exit(outcome: &InstallOutcome, wait_pid: u32) -> Result<(), S
                 Command::new(program)
                     .args(["--wait-pid", &wait_pid.to_string()])
                     .spawn()
-                    .map_err(|e| format!("Could not relaunch Enquadre: {e}"))?;
+                    .map_err(|e| format!("Could not relaunch Blink: {e}"))?;
                 Ok(())
             }
         }

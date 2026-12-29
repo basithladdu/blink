@@ -83,7 +83,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $f = New-Object Windows.Forms.Form -Property @{ Text = 'scene'; TopMost = $true; FormBorderStyle = 'None'; StartPosition = 'Manual'; BackColor = 'White'; Bounds = (New-Object Drawing.Rectangle 150, 150, 700, 400) }
 if ($kind -eq 'slides') {
   $l = New-Object Windows.Forms.Label -Property @{ Dock = 'Fill'; Font = (New-Object Drawing.Font 'Segoe UI', 30); Text = "Slide 1`nWater comes first" }; $f.Controls.Add($l); $script:n = 0
-  $t = New-Object Windows.Forms.Timer -Property @{ Interval = 4000 }; $t.Add_Tick({ $script:n++; if ($script:n -eq 1) { $l.Text = "Slide 2`nThen the soil and the sun" } elseif ($script:n -eq 2) { $l.Text = "Slide 3`nLast of all the harvest" } }); $t.Start()
+  $t = New-Object Windows.Forms.Timer -Property @{ Interval = 5000 }; $t.Add_Tick({ $script:n++; if ($script:n -eq 3) { $l.Text = "Slide 2`nThen the soil and the sun" } elseif ($script:n -eq 4) { $l.Text = "Slide 3`nLast of all the harvest" } }); $t.Start()
 } else {
   $g = New-Object Windows.Forms.DataGridView -Property @{ Dock = 'Fill'; RowHeadersVisible = $false; AllowUserToAddRows = $false; ScrollBars = 'Both'; AllowUserToResizeColumns = $false }
   foreach ($c in 1..24) { [void]$g.Columns.Add("c$c", "Month $c"); $g.Columns[$c - 1].Width = 70 + 13 * ($c % 5) }
@@ -97,23 +97,24 @@ if ($kind -eq 'slides') {
 $scene | Set-Content "$env:TEMP\scene.ps1"
 function Scene($kind) { Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-File', "$env:TEMP\scene.ps1", $kind -PassThru; Start-Sleep 5 }
 function New-Shots { @(Get-ChildItem $pictures -Filter *.png | Where-Object { $_.FullName -notin $script:had }) }
+function Copies($files, $name) { $n = 0; foreach ($file in $files) { Copy-Item $file.FullName "$Shots\$name-$n.png"; $n++ } }
 function Size($file) { $i = [Drawing.Image]::FromFile($file.FullName); "$($i.Width)x$($i.Height)"; $i.Dispose() }
 Add-Type -AssemblyName System.Drawing
 # Every slide: three slides, three pictures. The box is drawn a little inside the window.
 $script:had = @(Get-ChildItem $pictures).FullName; $show = Scene 'slides'
-& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:160,160,840,540 wait:900 "in:290,32,Blink recording" wait:3300 hover:900,300 wait:11000 key:91+16+83 wait:3500 "shot:$Shots\5h-slides.png"
-$new = New-Shots; "slides: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\slide-$($new.IndexOf($_)).png" }
-Check 'every slide was taken once' ($new.Count -ge 1 -and $new.Count -le 3 -and $new.Count -eq 3)
+& $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:160,160,840,540 wait:900 "in:290,32,Blink recording" wait:3300 hover:900,300 wait:15000 key:91+16+83 wait:3500 "shot:$Shots\5h-slides.png"
+$new = @(New-Shots); "slides: $($new.Count) $($new | ForEach-Object { Size $_ })"; Copies $new 'slide'
+Check 'every slide was taken once' ($new.Count -eq 3)
 Stop-Process $show -Force -EA 0
 # Every click: two clicks and a double click inside the box, one outside it.
 $script:had = @(Get-ChildItem $pictures).FullName; $show = Scene 'sheet'
 & $try do key:44 need:Blink wait:400 click:$env:RECORD_AT wait:400 drag:160,160,840,540 wait:900 "in:388,32,Blink recording" wait:3500 click:300,300 wait:900 click:500,360 wait:900 click:600,250 wait:60 click:600,250 wait:900 click:900,100 wait:700 key:91+16+83 wait:3500 "shot:$Shots\5i-clicks.png"
-$new = New-Shots; "clicks: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\click-$($new.IndexOf($_)).png" }
+$new = @(New-Shots); "clicks: $($new.Count) $($new | ForEach-Object { Size $_ })"; Copies $new 'click'
 Check 'every click inside the box was taken once' ($new.Count -eq 3)
 # A wide sheet, with Shift held on the Long page tool: every column in one picture.
 $script:had = @(Get-ChildItem $pictures).FullName
 & $try do key:44 need:Blink wait:400 "shot:$Shots\5j-strip.png" click:$env:LONG_AT wait:400 "shot:$Shots\5j-hint.png" down:16 drag:152,152,848,530 up:16 wait:25000 "shot:$Shots\5j-wide.png"
-$new = New-Shots; "wide: $($new.Count) $($new | ForEach-Object { Size $_ })"; $new | ForEach-Object { Copy-Item $_.FullName "$Shots\wide-$($new.IndexOf($_)).png" }
+$new = @(New-Shots); "wide: $($new.Count) $($new | ForEach-Object { Size $_ })"; Copies $new 'wide'
 $wide = if ($new.Count -eq 1) { [int]((Size $new[0]) -split 'x')[0] } else { 0 }
 # 24 columns are 2314 dots wide.
 Check 'a wide sheet became one picture' ($wide -gt 2250 -and $wide -lt 2360)

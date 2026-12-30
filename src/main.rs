@@ -107,8 +107,8 @@ fn desktop_command_quotes_portable_installations() {
         "'/home/me/My App'\\''s $name.AppImage' --capture --copy"
     );
     assert_eq!(
-        capture_command("flatpak run dev.micr.enquadre", Trigger::Save),
-        "flatpak run dev.micr.enquadre --capture --save"
+        capture_command("flatpak run in.wedevit.blink", Trigger::Save),
+        "flatpak run in.wedevit.blink --capture --save"
     );
 }
 

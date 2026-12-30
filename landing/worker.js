@@ -1,4 +1,6 @@
 // Saves feature requests, and signs dates for Blink. Everything else on the site is a plain file.
+import { share, sweep } from './share.js';
+
 const answer = status => new Response(null, { status, headers: { 'cache-control': 'no-store' } });
 
 // Signs "this fingerprint was here at this time". Only the fingerprint arrives, and nothing is kept.
@@ -21,6 +23,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/api/seal') return seal(req, env).catch(e => { console.error(e); return answer(500); });
+    const shared = await share(req, env, url).catch(e => { console.error(e); return answer(500); });
+    if (shared) return shared;
     if (url.pathname !== '/api/wish') return env.ASSETS.fetch(req);
     if (req.method !== 'POST') return answer(405);
     if (req.headers.get('origin') !== url.origin) return answer(403);
@@ -49,4 +53,5 @@ export default {
     }
     return answer(201);
   },
+  scheduled: (_, env, ctx) => ctx.waitUntil(sweep(env)),
 };

@@ -10,7 +10,7 @@ pub enum InstallMethod {
     Direct,
     /// Linux AppImage (`APPIMAGE` environment variable set).
     AppImage,
-    /// Homebrew Cask (`/Applications/Enquadre.app` managed by `brew install --cask`).
+    /// Homebrew Cask (`/Applications/Blink.app` managed by `brew install --cask`).
     HomebrewCask,
     /// Homebrew Formula (macOS Cellar or Linuxbrew).
     HomebrewFormula,
@@ -48,7 +48,7 @@ impl InstallMethod {
             Self::HomebrewCask => Some("brew upgrade --cask enquadre"),
             Self::HomebrewFormula => Some("brew upgrade enquadre"),
             Self::Scoop => Some("scoop update enquadre"),
-            Self::Flatpak => Some("flatpak update dev.micr.enquadre"),
+            Self::Flatpak => Some("flatpak update in.wedevit.blink"),
             Self::Snap => Some("snap refresh enquadre"),
             Self::DistroPackage | Self::Direct | Self::AppImage => None,
         }
@@ -85,7 +85,7 @@ pub struct InstallContext {
     pub scoop_global: Option<String>,
     pub home: Option<PathBuf>,
     /// True when a Homebrew `Caskroom/enquadre/<current_version>` directory exists for the
-    /// running version with `Enquadre.app` moved out into Applications.
+    /// running version with `Blink.app` moved out into Applications.
     pub homebrew_cask_present: bool,
 }
 
@@ -127,12 +127,12 @@ fn env_non_empty(name: &str) -> Option<String> {
 }
 
 /// Checks whether any Homebrew prefix holds a `Caskroom/enquadre/<version>` entry whose
-/// `Enquadre.app` bundle was moved out into Applications (not a stale different-version dir or an
+/// `Blink.app` bundle was moved out into Applications (not a stale different-version dir or an
 /// unmoved archive).
 pub fn has_homebrew_cask_version(roots: &[PathBuf], version: &str) -> bool {
     roots.iter().any(|root| {
         let version_dir = root.join("Caskroom").join("enquadre").join(version);
-        version_dir.is_dir() && !version_dir.join("Enquadre.app").exists()
+        version_dir.is_dir() && !version_dir.join("Blink.app").exists()
     })
 }
 
@@ -148,12 +148,12 @@ fn normalize_path(path: &Path) -> String {
 }
 
 fn is_macos_app_bundle_install(norm_exe: &str, home: Option<&Path>) -> bool {
-    if norm_exe.starts_with("/Applications/Enquadre.app/") {
+    if norm_exe.starts_with("/Applications/Blink.app/") {
         return true;
     }
     if let Some(home) = home {
         let home_norm = normalize_path(home);
-        let user_app = format!("{}/Applications/Enquadre.app/", home_norm.trim_end_matches('/'));
+        let user_app = format!("{}/Applications/Blink.app/", home_norm.trim_end_matches('/'));
         if norm_exe.starts_with(&user_app) {
             return true;
         }
@@ -365,7 +365,7 @@ mod tests {
             InstallMethod::Flatpak
         );
 
-        let flatpak_env = InstallContext { flatpak_id: Some("dev.micr.enquadre".into()), ..Default::default() };
+        let flatpak_env = InstallContext { flatpak_id: Some("in.wedevit.blink".into()), ..Default::default() };
         assert_eq!(
             detect_install_method(Platform::Linux, Path::new("/tmp/Enquadre"), &flatpak_env),
             InstallMethod::Flatpak
@@ -406,13 +406,13 @@ mod tests {
         // A stale Caskroom directory for an older version must not claim the running 0.1.2 copy.
         assert!(!has_homebrew_cask_version(std::slice::from_ref(&temp_prefix), "0.1.2"));
 
-        // Matching version directory with Enquadre.app still unmoved inside Caskroom does not claim /Applications.
+        // Matching version directory with Blink.app still unmoved inside Caskroom does not claim /Applications.
         let matching_dir = temp_prefix.join("Caskroom").join("enquadre").join("0.1.2");
-        let unmoved_app = matching_dir.join("Enquadre.app");
+        let unmoved_app = matching_dir.join("Blink.app");
         std::fs::create_dir_all(&unmoved_app).unwrap();
         assert!(!has_homebrew_cask_version(std::slice::from_ref(&temp_prefix), "0.1.2"));
 
-        // Once Homebrew moves Enquadre.app out into /Applications, the version dir matches.
+        // Once Homebrew moves Blink.app out into /Applications, the version dir matches.
         std::fs::remove_dir_all(&unmoved_app).unwrap();
         assert!(has_homebrew_cask_version(std::slice::from_ref(&temp_prefix), "0.1.2"));
 
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(
             detect_install_method(
                 Platform::MacOs,
-                Path::new("/Applications/Enquadre.app/Contents/MacOS/Enquadre"),
+                Path::new("/Applications/Blink.app/Contents/MacOS/Blink"),
                 &brew_ctx,
             ),
             InstallMethod::HomebrewCask
@@ -452,7 +452,7 @@ mod tests {
         assert_eq!(
             detect_install_method(
                 Platform::MacOs,
-                Path::new("/Applications/Enquadre.app/Contents/MacOS/Enquadre"),
+                Path::new("/Applications/Blink.app/Contents/MacOS/Blink"),
                 &dmg_ctx,
             ),
             InstallMethod::Direct
@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(
             detect_install_method(
                 Platform::MacOs,
-                Path::new("/opt/homebrew/Caskroom/enquadre/0.1.2/Enquadre.app/Contents/MacOS/Enquadre"),
+                Path::new("/opt/homebrew/Caskroom/enquadre/0.1.2/Blink.app/Contents/MacOS/Blink"),
                 &dmg_ctx,
             ),
             InstallMethod::HomebrewCask

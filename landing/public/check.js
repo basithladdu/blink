@@ -40,11 +40,20 @@
       const full = zone => when.toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: zone });
       show('yes', `This exact picture existed on ${full('Asia/Kolkata')} (India time)`, `That is ${full('UTC')} UTC, by the clock of blink.wedevit.in, not by the clock of the person’s PC. Nobody has changed the file since then.`, 'The picture also has a time written on it, from the person’s own PC. If the two are far apart, ask why.', 'This does not prove that what you see in the picture is true.');
       const url = URL.createObjectURL(file); if (last) URL.revokeObjectURL(last); last = url;
-      say.append(Object.assign(new Image(), { src: url, alt: 'The picture you checked' }));
+      if (!shot) say.append(Object.assign(new Image(), { src: url, alt: 'The picture you checked' }));
     } catch (e) {
       console.error(e);
       show('no', 'It could not be checked', 'Check your internet and try again, or use a newer browser.');
     }
+  }
+  // On a shared screenshot: check it by itself, and say nothing when it was never signed.
+  const shot = $('shot');
+  if (shot) {
+    fetch(`/s/${shot.dataset.id}/file`).then(r => r.blob()).then(async blob => {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (blob.type === 'image/png' && open(bytes).seals.length) check(blob);
+    }).catch(() => {});
+    return;
   }
   pick.addEventListener('change', () => { if (pick.files[0]) check(pick.files[0]); pick.value = ''; });
   addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });

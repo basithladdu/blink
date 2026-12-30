@@ -488,7 +488,7 @@ pub fn request_tray_update(release: &Release) -> TrayDispatch {
 
     let deadline = Instant::now() + Duration::from_secs(1);
     let tray_hwnd = loop {
-        let hwnd = unsafe { FindWindowW(w!("Enquadre.Window"), w!("Enquadre")) };
+        let hwnd = unsafe { FindWindowW(w!("Blink.Window"), w!("Blink")) };
         if !hwnd.is_null() {
             break hwnd;
         }
@@ -1103,7 +1103,7 @@ fn same_volume_staging_dir(target_bundle: &Path) -> Result<tempfile::TempDir, St
             return Ok(temp);
         }
     }
-    Err("Could not create a staging folder on the same volume as Enquadre.app.".to_owned())
+    Err("Could not create a staging folder on the same volume as Blink.app.".to_owned())
 }
 
 #[cfg(target_os = "macos")]
@@ -1139,9 +1139,9 @@ fn install_macos_dmg(
 ) -> Result<InstallOutcome, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Could not locate Enquadre: {e}"))?;
     let current_app = super::install::macos_app_bundle(&exe)
-        .ok_or_else(|| "Enquadre must run from an Enquadre.app bundle to update in place.".to_owned())?;
+        .ok_or_else(|| "Blink must run from a Blink.app bundle to update in place.".to_owned())?;
     if super::install::is_app_translocated(&current_app) {
-        return Err("Move Enquadre.app to Applications before updating.".to_owned());
+        return Err("Move Blink.app to Applications before updating.".to_owned());
     }
 
     let (_, current_team) = codesign_identity(&current_app).unwrap_or((None, None));
@@ -1162,11 +1162,11 @@ fn install_macos_dmg(
     }
     let mount = DmgMount { mount_point: mount_point.clone() };
 
-    let mounted_app = mount_point.join("Enquadre.app");
+    let mounted_app = mount_point.join("Blink.app");
     let app_meta = fs::symlink_metadata(&mounted_app)
-        .map_err(|_| "Update disk image did not contain Enquadre.app.".to_owned())?;
+        .map_err(|_| "Update disk image did not contain Blink.app.".to_owned())?;
     if !app_meta.is_dir() {
-        return Err("Update disk image did not contain a valid Enquadre.app bundle.".to_owned());
+        return Err("Update disk image did not contain a valid Blink.app bundle.".to_owned());
     }
 
     // Verify Apple code signature, bundle identifier, and Team ID (when Developer ID signed).
@@ -1176,11 +1176,11 @@ fn install_macos_dmg(
         .status()
         .map_err(|e| format!("Could not verify macOS code signature: {e}"))?;
     if !verify_sig.success() {
-        return Err("Updated Enquadre.app failed macOS code signature verification.".to_owned());
+        return Err("Updated Blink.app failed macOS code signature verification.".to_owned());
     }
     let (new_id, new_team) = codesign_identity(&mounted_app)?;
-    if new_id.as_deref() != Some("dev.micr.enquadre") {
-        return Err("Updated app bundle identifier does not match Enquadre.".to_owned());
+    if new_id.as_deref() != Some("in.wedevit.blink") {
+        return Err("Updated app bundle identifier does not match Blink.".to_owned());
     }
     if let Some(expected_team) = current_team
         && new_team.as_deref() != Some(expected_team.as_str())
@@ -1188,14 +1188,14 @@ fn install_macos_dmg(
         return Err("Updated app signing team does not match the installed app.".to_owned());
     }
 
-    let staged_app = stage.path().join("Enquadre.app");
+    let staged_app = stage.path().join("Blink.app");
     let ditto = Command::new("/usr/bin/ditto")
         .arg(&mounted_app)
         .arg(&staged_app)
         .status()
-        .map_err(|e| format!("Could not copy updated Enquadre.app: {e}"))?;
+        .map_err(|e| format!("Could not copy updated Blink.app: {e}"))?;
     if !ditto.success() {
-        return Err("Could not copy updated Enquadre.app.".to_owned());
+        return Err("Could not copy updated Blink.app.".to_owned());
     }
     // Detach the disk image before swapping bundles so cleanup can delete the staging directory.
     drop(mount);
@@ -1211,7 +1211,7 @@ fn install_macos_dmg(
             let _ = fs::remove_dir_all(&staged_app);
         }
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            let backup = stage.path().join("Enquadre.old.app");
+            let backup = stage.path().join("Blink.old.app");
             let shell = privileged_macos_swap_shell(&staged_app, &current_app, &backup)?;
             let script = format!(
                 "do shell script \"{}\" with administrator privileges",
@@ -1222,11 +1222,11 @@ fn install_macos_dmg(
                 .status()
                 .map_err(|e| format!("Could not request administrator permission to update: {e}"))?;
             if !status.success() {
-                return Err("Administrator permission is required to replace Enquadre.app.".to_owned());
+                return Err("Administrator permission is required to replace Blink.app.".to_owned());
             }
         }
         Err(err) => {
-            return Err(format!("Could not replace Enquadre.app: {err}"));
+            return Err(format!("Could not replace Blink.app: {err}"));
         }
     }
 
@@ -1367,7 +1367,7 @@ mod tests {
             Platform::MacOs,
             "aarch64",
             InstallMethod::Direct,
-            Path::new("/Applications/Enquadre.app/Contents/MacOS/Enquadre"),
+            Path::new("/Applications/Blink.app/Contents/MacOS/Blink"),
             false,
         )
         .unwrap();
@@ -1378,7 +1378,7 @@ mod tests {
             Platform::MacOs,
             "aarch64",
             InstallMethod::Direct,
-            Path::new("/private/var/folders/aa/bb/T/AppTranslocation/123/d/Enquadre.app/Contents/MacOS/Enquadre"),
+            Path::new("/private/var/folders/aa/bb/T/AppTranslocation/123/d/Blink.app/Contents/MacOS/Blink"),
             false,
         )
         .is_none());
@@ -1452,26 +1452,26 @@ mod tests {
     #[test]
     fn parses_macos_codesign_identity_and_escapes_privileged_swap() {
         let signed = concat!(
-            "Executable=/Applications/Enquadre.app/Contents/MacOS/Enquadre\n",
-            "Identifier=dev.micr.enquadre\n",
+            "Executable=/Applications/Blink.app/Contents/MacOS/Blink\n",
+            "Identifier=in.wedevit.blink\n",
             "Format=app bundle with Mach-O thin (arm64)\n",
             "TeamIdentifier=ABCDE12345\n",
         );
         assert_eq!(
             parse_codesign_identity(signed),
-            (Some("dev.micr.enquadre".into()), Some("ABCDE12345".into()))
+            (Some("in.wedevit.blink".into()), Some("ABCDE12345".into()))
         );
 
-        let adhoc = "Identifier=dev.micr.enquadre\nTeamIdentifier=not set\n";
-        assert_eq!(parse_codesign_identity(adhoc), (Some("dev.micr.enquadre".into()), None));
+        let adhoc = "Identifier=in.wedevit.blink\nTeamIdentifier=not set\n";
+        assert_eq!(parse_codesign_identity(adhoc), (Some("in.wedevit.blink".into()), None));
 
         let cmd = privileged_macos_swap_shell(
-            Path::new("/tmp/it's staged/Enquadre.app"),
-            Path::new("/Applications/Enquadre.app"),
-            Path::new("/tmp/backup \"1\"/Enquadre.old.app"),
+            Path::new("/tmp/it's staged/Blink.app"),
+            Path::new("/Applications/Blink.app"),
+            Path::new("/tmp/backup \"1\"/Blink.old.app"),
         )
         .unwrap();
-        assert!(cmd.contains("'/tmp/it'\\''s staged/Enquadre.app'"));
+        assert!(cmd.contains("'/tmp/it'\\''s staged/Blink.app'"));
         let escaped = applescript_escape(&cmd);
         assert!(escaped.contains(r#"\"1\""#));
     }

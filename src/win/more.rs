@@ -1,7 +1,7 @@
 //! The More menu on the little picture and in the gallery: what people do with a screenshot
 //! after taking it. Each choice makes a new file or puts text on the clipboard; the screenshot
 //! itself is never changed. Nothing leaves the PC, except the fingerprint of a picture when the
-//! person asks for a date that others can check.
+//! person asks for a date that others can check, and the picture itself when they upload it.
 
 use super::*;
 use crate::{ocr::Word, office, render};
@@ -36,6 +36,8 @@ pub(crate) enum Task {
     Text,
     Payment,
     Fingerprint,
+    /// Puts the picture on the internet and copies the link.
+    Link,
     /// Paste the picture and move its file to the Recycle Bin.
     Once,
     /// Opens the window that cuts a recording.
@@ -55,6 +57,11 @@ pub(crate) struct Made {
     /// Not pictures but a document.
     paper: bool,
 }
+
+/// Uploading. Off until blink.wedevit.in has a place for the pictures; then this is all to change.
+const LINK_READY: bool = false;
+/// The most the website takes.
+const LINK_MOST: usize = 5_000_000;
 
 const LIMITS: [(usize, &str); 7] = [
     (20_000, "20 KB"), (50_000, "50 KB"), (100_000, "100 KB"), (200_000, "200 KB"), (500_000, "500 KB"), (1_000_000, "1 MB"), (2_000_000, "2 MB"),
@@ -111,6 +118,9 @@ pub(crate) fn ask(owner: HWND, count: usize, corner: bool) -> Option<Task> {
     if corner && count == 1 {
         groups[4].1.push((Task::Once, "Paste it, and don't keep the file"));
     }
+    if LINK_READY && count == 1 {
+        groups[4].1.push((Task::Link, "Upload it and copy a link..."));
+    }
     let choice = unsafe {
         let menu = CreatePopupMenu();
         let (fit, pdf) = (CreatePopupMenu(), CreatePopupMenu());
@@ -166,6 +176,7 @@ pub(crate) fn ask(owner: HWND, count: usize, corner: bool) -> Option<Task> {
             Task::Size(w, h)
         }
         Task::Seal if !agreed(owner) => return None,
+        Task::Link if !upload(owner) => return None,
         task => task,
     })
 }
@@ -190,6 +201,12 @@ fn ask_gif(owner: HWND) -> Option<Task> {
         }
         GIF_LIMITS.get((choice as usize).checked_sub(1)?).map(|limit| Task::Smaller(limit.0))
     }
+}
+
+/// Asks every time: this is the one choice that sends the picture itself.
+fn upload(owner: HWND) -> bool {
+    let text = text16("This picture will go on the internet, at blink.wedevit.in.\n\nAnyone who has the link can see it. It is deleted after 7 days. Look for names, numbers and passwords in it first.");
+    unsafe { MessageBoxW(owner, text.as_ptr(), w!("Upload this picture?"), MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST) == IDOK }
 }
 
 /// The first time, says what is sent.
@@ -449,6 +466,9 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
     if *task == Task::Fingerprint {
         return fingerprint(files);
     }
+    if *task == Task::Link {
+        return link(first);
+    }
     let dots: u64 = files.iter().filter_map(|file| image::image_dimensions(file).ok()).map(|(w, h)| u64::from(w) * u64::from(h)).sum();
     // Running out of memory would take the whole app down.
     if dots * 10 > free_memory() {
@@ -674,7 +694,7 @@ pub(crate) fn make(task: &Task, files: &[PathBuf], windows: &[String]) -> Result
                 many => words(many.join("\r\n"), None, format!("Copied {} payment numbers. Check them in your bank.", many.len())),
             }
         }
-        Task::Fingerprint | Task::Once | Task::Shorter | Task::Smaller(_) => unreachable!("done above"),
+        Task::Fingerprint | Task::Link | Task::Once | Task::Shorter | Task::Smaller(_) => unreachable!("done above"),
     }
 }
 
@@ -689,6 +709,42 @@ fn free_memory() -> u64 {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut about = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     if unsafe { GlobalMemoryStatusEx(&mut about) } == 0 { u64::MAX } else { about.ullAvailPhys }
+}
+
+/// The link and the key that deletes the picture, from the website's answer.
+fn link_and_key(answer: &str) -> Option<(&str, &str)> {
+    let (link, key) = answer.trim().split_once(' ')?;
+    let code = |text: &str| text.len() == 22 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let id = link.strip_prefix("https://")?.strip_prefix(crate::seal::HOST)?.strip_prefix("/s/")?;
+    (code(id) && code(key)).then_some((link, key))
+}
+
+/// Uploads the file as it is, so a date that others can check stays good. Slow.
+fn link(path: &Path) -> Result<Made, String> {
+    let picture = std::fs::read(path).map_err(|_| "Could not open the picture.")?;
+    if picture.len() > LINK_MOST {
+        return Err("This picture is over 5 MB. First press More, then Make it fit a file limit.".into());
+    }
+    let host = crate::seal::HOST;
+    let (status, answer) = crate::update::https(host, "/api/shot?days=7", Some(&picture), 4096)
+        .map_err(|_| format!("Could not reach {host}. The picture was not uploaded. Check your internet and try again."))?;
+    let (link, key) = match status {
+        201 => link_and_key(&answer).ok_or_else(|| format!("{host} gave no link. Try again later."))?,
+        415 => return Err("Only PNG and JPG pictures can be uploaded.".into()),
+        429 => return Err("That was a lot at once. Try again in a minute.".into()),
+        507 => return Err("There is no room for more pictures today. Try again tomorrow.".into()),
+        _ => return Err(format!("{host} could not take the picture. Try again later.")),
+    };
+    // The only place the key is kept.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let line = format!("{name}\r\nSee it: {link}\r\nDelete it: {link}#{key}\r\n\r\n");
+    let kept = std::fs::OpenOptions::new().create(true).append(true).open(path.with_file_name("Blink links.txt")).and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+    let say = if kept.is_ok() {
+        "Link copied. It works for 7 days. To delete it sooner, open \"Blink links.txt\" next to the picture."
+    } else {
+        "Link copied. It works for 7 days."
+    };
+    Ok(Made { files: Vec::new(), text: Some((link.to_owned(), None)), say: say.into(), small: None, paper: false })
 }
 
 fn fingerprint(files: &[PathBuf]) -> Result<Made, String> {
@@ -817,6 +873,16 @@ mod tests {
             ] {
                 show(task, std::slice::from_ref(file));
             }
+        }
+    }
+
+    #[test]
+    fn only_our_own_links_are_copied() {
+        let (id, key) = ("bZ9H3TfL6S-aqf8ZRHlNww", "-tVrUCkXADt3CDUFjrtMxw");
+        let link = format!("https://blink.wedevit.in/s/{id}");
+        assert_eq!(link_and_key(&format!("{link} {key}")), Some((&*link, key)));
+        for wrong in [String::new(), link.clone(), format!("{link} short"), format!("https://evil.example/s/{id} {key}"), format!("{link}/x {key}"), format!("https://blink.wedevit.in.evil.example/s/{id} {key}")] {
+            assert_eq!(link_and_key(&wrong), None, "{wrong}");
         }
     }
 

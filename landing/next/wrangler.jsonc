@@ -1,0 +1,15 @@
+// blink.wedevit.in: static files on Cloudflare, and one small address that saves feature requests in D1, and one that signs dates. No AI, no logs kept.
+{
+  "name": "blink-wedevit",
+  "main": "../worker.js",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*", "/s/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "blink", "migrations_dir": ".", "database_id": "654cca61-bf76-48b0-b089-3f27c93f6979" }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "8817", "simple": { "limit": 5, "period": 60 } }, { "name": "SEALS", "namespace_id": "8818", "simple": { "limit": 60, "period": 60 } }],
+  "r2_buckets": [{ "binding": "SHOTS", "bucket_name": "blink-shots" }],
+  "triggers": { "crons": ["30 20 * * *"] }
+}

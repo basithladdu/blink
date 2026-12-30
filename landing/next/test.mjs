@@ -1,0 +1,40 @@
+// Tries the upload on this PC, with pretend storage. Usage: node test.mjs http://127.0.0.1:8799 picture.png
+import fs from 'fs'; import zlib from 'zlib';
+const [at, out] = process.argv.slice(2); let ip = 0, bad = 0;
+const call = (path, o = {}) => fetch(at + path, { redirect: 'manual', ...o, headers: { 'cf-connecting-ip': o.ip || `10.0.0.${++ip}`, ...o.headers } });
+const check = (name, good, more = '') => { console.log(good ? 'ok   ' : 'WRONG', name, good ? '' : more); if (!good) bad++; };
+const crc = b => { let c = ~0; for (const v of b) { c ^= v; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; };
+const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), n = Buffer.alloc(4), c = Buffer.alloc(4); n.writeUInt32BE(data.length); c.writeUInt32BE(crc(b)); return Buffer.concat([n, b, c]); };
+const head = Buffer.alloc(13); head.writeUInt32BE(400, 0); head.writeUInt32BE(200, 4); head.set([8, 2], 8);
+const rows = Buffer.concat(Array.from({ length: 200 }, (_, y) => Buffer.concat([Buffer.from([0]), Buffer.alloc(1200, y < 100 ? 'f' : 'z')])));
+const start = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), end = chunk('IEND', Buffer.alloc(0));
+const body = [start, chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows))], png = Buffer.concat([...body, end]);
+const post = (path, body, o = {}) => call(path, { method: 'POST', body, ...o });
+
+let r = await post('/api/shot?days=7', png), [link, key] = (await r.text()).split(' ');
+check('a picture gives a link and a key', r.status === 201 && /\/s\/[\w-]{22}$/.test(link) && key?.length === 22, r.status);
+const path = new URL(link).pathname, id = path.slice(3);
+r = await call(path); let html = await r.text();
+check('the page opens and search engines stay out', r.status === 200 && html.includes(id) && r.headers.get('x-robots-tag')?.includes('noindex') && r.headers.get('content-security-policy')?.includes("default-src 'none'"));
+check('the key is not on the page', !html.includes(key));
+r = await call(path + '/file'); check('the picture is the same, byte for byte', Buffer.from(await r.arrayBuffer()).equals(png) && r.headers.get('content-type') === 'image/png');
+check('a web page is refused', (await post('/api/shot', '<html><script>alert(1)</script>')).status === 415);
+check('nothing is refused', [400, 411].includes((await post('/api/shot', '')).status));
+check('six megabytes are refused', (await post('/api/shot', Buffer.concat([png, Buffer.alloc(6e6)]))).status === 413);
+check('99 days are refused', (await post('/api/shot?days=99', png)).status === 400);
+check('a wrong key deletes nothing', (await post(`/api/shot/${id}/delete`, 'x'.repeat(22))).status === 403 && (await call(path)).status === 200);
+check('a guessed link shows nothing', (await call('/s/' + 'A'.repeat(22))).status === 404 && (await call('/s/')).status === 404 && (await call('/s/..%2f..%2fapi')).status !== 200);
+check('another website cannot report it', (await post(`/api/shot/${id}/report`, '', { headers: { origin: 'https://evil.example' } })).status === 403);
+check('the right key deletes it', (await post(`/api/shot/${id}/delete`, key)).status === 200 && (await call(path)).status === 404 && (await call(path + '/file')).status === 404);
+r = await post('/api/shot', png); const [other] = (await r.text()).split(' '), p2 = new URL(other).pathname;
+check('one report hides it', (await post(`/api/shot/${p2.slice(3)}/report`, '', { headers: { origin: at } })).status === 200 && (await call(p2 + '/file')).status === 404);
+const many = []; for (let i = 0; i < 8; i++) many.push((await post('/api/shot', png, { ip: '10.9.9.9' })).status);
+check('the sixth in a minute is stopped', many.includes(429), many.join());
+check('the old addresses still work', (await call('/')).status === 200 && (await call('/check')).status === 200 && (await call('/api/shot')).status === 405);
+// One with a real date from the live website, for the look in the browser. Only the fingerprint is sent.
+const print = Buffer.from(await crypto.subtle.digest('SHA-256', png)).toString('hex');
+const seal = await (await fetch('https://blink.wedevit.in/api/seal', { method: 'POST', body: print })).text();
+const signed = Buffer.concat([...body, chunk('tEXt', Buffer.from('Blink-Seal\0' + seal)), end]); if (out) fs.writeFileSync(out, signed);
+r = await post('/api/shot?days=1', signed); console.log('LOOK', (await r.text()).replace(' ', '#'));
+const wrong = Buffer.from(signed); wrong[60] ^= 1; r = await post('/api/shot?days=1', wrong); console.log('CHANGED', (await r.text()).replace(' ', '#'));
+console.log(bad ? `${bad} WRONG` : 'ALL OK'); process.exit(bad ? 1 : 0);

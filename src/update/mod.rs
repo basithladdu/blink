@@ -634,7 +634,9 @@ pub(crate) fn https(host: &str, path: &str, post: Option<&[u8]>, most: usize) ->
     if session.0.is_null() {
         return Err("Could not initialize WinHTTP.".to_owned());
     }
-    unsafe { WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 15_000) };
+    // A whole picture takes longer to send than a few words.
+    let send = if post.is_some_and(|body| body.len() > 10_000) { 90_000 } else { 10_000 };
+    unsafe { WinHttpSetTimeouts(session.0, 10_000, 10_000, send, 15_000.max(send)) };
 
     let host = wide(host);
     let connect = Handle(unsafe { WinHttpConnect(session.0, host.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0) });

@@ -7,7 +7,22 @@ Get-ChildItem $winget | ForEach-Object { (Get-Content $_ -Raw) -replace 'Blink-S
 winget --version
 winget settings --enable LocalManifestFiles | Out-Null
 winget validate --manifest $winget; Check 'winget says the files are right' ($LASTEXITCODE -eq 0)
-winget install --manifest $winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity; Check 'winget installs it' ($LASTEXITCODE -eq 0)
+# Files from a source that Winget does not know are treated like any download, so Windows may ask
+# first. Then it is tried again with our website trusted, as Winget does for its own list.
+function Install { Start-Process winget -PassThru -NoNewWindow -ArgumentList 'install', '--manifest', $winget, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity' }
+$run = Install; $null = $run.Handle; $asked = -not $run.WaitForExit(40000)
+if ($asked) {
+  Get-Process | Where-Object MainWindowTitle | ForEach-Object { "window: $($_.ProcessName): $($_.MainWindowTitle)" }
+  Add-Type -AssemblyName System.Drawing, System.Windows.Forms; New-Item shots -ItemType Directory -Force | Out-Null
+  $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $pic = New-Object Drawing.Bitmap $all.Width, $all.Height
+  [Drawing.Graphics]::FromImage($pic).CopyFromScreen(0, 0, 0, 0, $pic.Size); $pic.Save("$PWD\shots\asked.png")
+  Stop-Process $run -Force; Get-Process *Blink* | Stop-Process -Force
+  $zone = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap\Domains\wedevit.in\blink'
+  New-Item $zone -Force | Out-Null; New-ItemProperty $zone https -Value 2 -PropertyType DWord -Force | Out-Null
+  $run = Install; $null = $run.Handle; $done = $run.WaitForExit(60000); if (-not $done) { Stop-Process $run -Force }
+}
+"Windows asked first: $asked"
+Check 'winget installs it' ($run.HasExited -and $run.ExitCode -eq 0)
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blink'; $folder = (Get-ItemProperty $key -EA 0).InstallLocation
 Check 'the app is there' ($folder -and (Test-Path "$folder\Blink.exe")); (Get-Item "$folder\Blink.exe" -EA 0).VersionInfo.ProductVersion
 Get-Process Blink -EA 0 | Stop-Process -Force; Start-Sleep 1

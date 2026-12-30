@@ -15,7 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
+        timeout-minutes: 6
         run: tools/check-lists.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lists, path: shots, retention-days: 3 }
   mac:
     if: inputs.what == 'mac'
     runs-on: macos-15

@@ -28,7 +28,7 @@ Check 'the app is there' ($folder -and (Test-Path "$folder\Blink.exe")); (Get-It
 Get-Process Blink -EA 0 | Stop-Process -Force; Start-Sleep 1
 # In the installer since the version after 0.10.0.
 if (-not (Get-ItemProperty $key -EA 0).QuietUninstallString) { Set-ItemProperty $key QuietUninstallString "`"$folder\Uninstall.exe`" /S" }
-winget uninstall --id WEDEVIT.Blink --silent --disable-interactivity; if ($LASTEXITCODE) { winget uninstall --name Blink --exact --silent --disable-interactivity }
+winget uninstall --id WEDEVIT.Blink --silent --accept-source-agreements --disable-interactivity; if ($LASTEXITCODE) { winget uninstall --name Blink --exact --silent --accept-source-agreements --disable-interactivity }
 for ($i = 0; $i -lt 20 -and (Test-Path $key); $i++) { Start-Sleep 1 }
 Check 'winget removes it' (-not (Test-Path $key))
 # Does our website let Scoop in? Cloudflare may stop programs that come from a data centre.

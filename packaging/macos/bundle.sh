@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Enquadre.app and enquadre-<version>-macos-<arch>.dmg for one architecture, signing and
+# Builds Blink.app and blink-<version>-macos-<arch>.dmg for one architecture, signing and
 # notarizing when credentials are present. Used by the release workflow; runs on any Mac with
 # Xcode and dmgbuild 1.6.7, after `cargo build --profile dist --target <aarch64|x86_64>-apple-darwin`.
 #
@@ -17,20 +17,20 @@ case "$arch" in
 esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/dist/macos
-app=$out/Enquadre.app
+app=$out/Blink.app
 rm -rf "$out" && mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-cp "$root/target/$target/dist/Enquadre" "$app/Contents/MacOS/Enquadre"
+cp "$root/target/$target/dist/Blink" "$app/Contents/MacOS/Blink"
 cp "$root/LICENSE" "$app/Contents/Resources/LICENSE"
 sed "s/VERSION/$version/g" "$root/packaging/macos/Info.plist" > "$app/Contents/Info.plist"
 
 # App icon from the 1024 px tile.
-iconset=$out/Enquadre.iconset && mkdir -p "$iconset"
+iconset=$out/Blink.iconset && mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
   sips -z $size $size "$root/assets/logo/enquadre-1024.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
   sips -z $((size * 2)) $((size * 2)) "$root/assets/logo/enquadre-1024.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/Enquadre.icns"
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/Blink.icns"
 rm -rf "$iconset"
 
 if [[ -n "${MACOS_CERTIFICATE:-}" ]]; then
@@ -62,10 +62,17 @@ else
 fi
 codesign --verify --deep --strict "$app"
 
+# Without dmgbuild, for a test: only the app in a zip.
+if ! command -v dmgbuild >/dev/null; then
+  ditto -c -k --keepParent "$app" "$out/blink-$version-macos-$arch.zip"
+  echo "$out/blink-$version-macos-$arch.zip"
+  exit 0
+fi
+
 # dmgbuild writes the Finder layout without opening a window. ULMO requires macOS 10.15,
 # below the app's macOS 12 minimum. Both resolutions of the background are included.
-dmg=$out/enquadre-$version-macos-$arch.dmg
-dmgbuild -s "$root/packaging/macos/dmg-settings.py" -D "app=$app" -D "art=$root/assets/dmg" Enquadre "$dmg"
+dmg=$out/blink-$version-macos-$arch.dmg
+dmgbuild -s "$root/packaging/macos/dmg-settings.py" -D "app=$app" -D "art=$root/assets/dmg" Blink "$dmg"
 
 if [[ -n "${MACOS_CERTIFICATE:-}" ]]; then
   codesign --force --timestamp --sign "$identity" "$dmg"

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: WEDEVIT.Blink
+PackageVersion: 0.10.0
+PackageLocale: en-US
+Publisher: WEDEVIT PRIVATE LIMITED
+PublisherUrl: https://www.wedevit.in
+PublisherSupportUrl: https://blink.wedevit.in/#support
+PrivacyUrl: https://blink.wedevit.in/privacy
+PackageName: Blink
+PackageUrl: https://blink.wedevit.in
+License: AGPL-3.0
+LicenseUrl: https://github.com/basithladdu/blink/blob/blink/LICENSE
+ShortDescription: 'A free screenshot app: capture, mark, hide private details, copy text and record the screen.'
+Description: Blink is a free screenshot app for Windows, built on enquadre by Microck.
+Moniker: blink
+Tags:
+- screenshot
+- screen-recorder
+- annotation
+- ocr
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

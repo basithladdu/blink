@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: WEDEVIT.Blink
+PackageVersion: 0.10.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+UpgradeBehavior: install
+ProductCode: Blink
+Installers:
+- Architecture: x64
+  InstallerUrl: https://blink.wedevit.in/Blink-Setup-0.10.0.exe
+  InstallerSha256: 4B237ACB4079F83373A418E31B2944CA57AC021C0EAA49F5B5113426922872DF
+ManifestType: installer
+ManifestVersion: 1.10.0

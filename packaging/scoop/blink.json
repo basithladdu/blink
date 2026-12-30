@@ -1,0 +1,30 @@
+{
+  "version": "0.10.0",
+  "description": "A free screenshot app: capture, mark, hide private details, copy text and record the screen.",
+  "homepage": "https://blink.wedevit.in",
+  "license": "AGPL-3.0-only",
+  "architecture": {
+    "64bit": {
+      "url": "https://blink.wedevit.in/Blink-Setup-0.10.0.exe#/dl.7z",
+      "hash": "4b237acb4079f83373a418e31b2944ca57ac021c0eaa49f5b5113426922872df"
+    }
+  },
+  "pre_install": "Remove-Item \"$dir\\`$PLUGINSDIR\", \"$dir\\Uninstall.exe*\" -Force -Recurse -ErrorAction SilentlyContinue",
+  "shortcuts": [
+    [
+      "Blink.exe",
+      "Blink"
+    ]
+  ],
+  "checkver": {
+    "url": "https://blink.wedevit.in/latest.json",
+    "regex": "v([\\d.]+)"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://blink.wedevit.in/Blink-Setup-$version.exe#/dl.7z"
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 # Windows machine only. The address with the version in it is not live yet, so the live one stands in.
 $ErrorActionPreference = 'Continue'; $script:bad = 0
 function Check($name, $good) { if ($good) { "ok    $name" } else { "WRONG $name"; $script:bad++ } }
-$winget = "$env:TEMP\winget"; Copy-Item "$PSScriptRoot\..\packaging\winget" $winget -Recurse
+$winget = "$env:TEMP\blink-files"; Copy-Item "$PSScriptRoot\..\packaging\winget" $winget -Recurse
 Get-ChildItem $winget | ForEach-Object { (Get-Content $_ -Raw) -replace 'Blink-Setup-[\d.]+\.exe', 'Blink-Setup.exe' | Set-Content $_ }
 winget --version
 winget settings --enable LocalManifestFiles | Out-Null
@@ -29,6 +29,10 @@ Get-Process Blink -EA 0 | Stop-Process -Force; Start-Sleep 1
 winget uninstall --id WEDEVIT.Blink --silent --disable-interactivity; if ($LASTEXITCODE) { winget uninstall --name Blink --exact --silent --disable-interactivity }
 for ($i = 0; $i -lt 20 -and (Test-Path $key); $i++) { Start-Sleep 1 }
 Check 'winget removes it' (-not (Test-Path $key))
+# Does our website let Scoop in? Cloudflare may stop programs that come from a data centre.
+foreach ($name in 'curl/8', 'Scoop/1.0 (+http://scoop.sh/) PowerShell/7.4 (Windows NT 10.0; Win64; x64; Core)', 'winget-cli') {
+  "$(curl.exe -s -o NUL -r 0-10 -A $name -D "$env:TEMP\head.txt" -w '%{http_code}' https://blink.wedevit.in/Blink-Setup.exe) for $name $(Select-String -Path "$env:TEMP\head.txt" -Pattern 'cf-mitigated|^server' | ForEach-Object Line)"
+}
 Invoke-RestMethod get.scoop.sh -OutFile "$env:TEMP\scoop.ps1"; & "$env:TEMP\scoop.ps1" -RunAsAdmin
 $env:Path += ";$env:USERPROFILE\scoop\shims"
 (Get-Content "$PSScriptRoot\..\packaging\scoop\blink.json" -Raw).Replace('Blink-Setup-0.10.0.exe#', 'Blink-Setup.exe#') | Set-Content "$env:TEMP\blink.json"
